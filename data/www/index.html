@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>MiniTicker</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">MiniTicker <span id="fwBadge" class="badge">v1.0.0</span></div>
+    <div id="netBadge" class="status-pill">Connecting...</div>
+  </header>
+
+  <nav class="tabs">
+    <button class="tab active" data-tab="dashboard">Dashboard</button>
+    <button class="tab" data-tab="display">Display</button>
+    <button class="tab" data-tab="sources">Data</button>
+    <button class="tab" data-tab="system">Wi-Fi &amp; OTA</button>
+  </nav>
+
+  <main class="container">
+    <section id="tab-dashboard" class="panel active">
+      <div class="card">
+        <h2>Live Display</h2>
+        <div id="liveText" class="led-preview">--</div>
+        <div class="stats-grid">
+          <div><span>IP</span><strong id="statIp">-</strong></div>
+          <div><span>RSSI</span><strong id="statRssi">-</strong></div>
+          <div><span>LDR / Bright</span><strong id="statBright">-</strong></div>
+          <div><span>Free Heap</span><strong id="statHeap">-</strong></div>
+        </div>
+        <button id="btnRefresh" class="btn secondary">Refresh Proxy Data</button>
+      </div>
+
+      <div class="card">
+        <h2>Pomodoro Timer</h2>
+        <div class="pomo-status">
+          <span id="pomoState" class="badge">idle</span>
+          <strong id="pomoTime">25:00</strong>
+        </div>
+        <div class="row">
+          <label>Work (min) <input id="pomoWork" type="number" min="1" max="120" value="25"></label>
+          <label>Break (min) <input id="pomoBreak" type="number" min="1" max="60" value="5"></label>
+        </div>
+        <div class="btn-group">
+          <button class="btn" onclick="pomoAction('start')">Start</button>
+          <button class="btn secondary" onclick="pomoAction('pause')">Pause</button>
+          <button class="btn secondary" onclick="pomoAction('resume')">Resume</button>
+          <button class="btn danger" onclick="pomoAction('reset')">Reset</button>
+        </div>
+      </div>
+    </section>
+
+    <section id="tab-display" class="panel">
+      <div class="card">
+        <h2>Display &amp; Brightness</h2>
+        <label>Brightness (0-15) <input id="cfgBrightness" type="range" min="0" max="15"></label>
+        <label class="chk"><input id="cfgAutoBright" type="checkbox"> Auto-Brightness (LDR)</label>
+        <label>Scroll Speed (ms, lower = faster) <input id="cfgSpeed" type="number" min="8" max="120"></label>
+        <label class="chk"><input id="cfg24h" type="checkbox"> 24-Hour Clock</label>
+        <label class="chk"><input id="cfgSprites" type="checkbox"> Random Sprite Transitions (Pac-Man / Rocket)</label>
+      </div>
+
+      <div class="card">
+        <h2>Quiet Hours</h2>
+        <label class="chk"><input id="cfgQuietEn" type="checkbox"> Enable Quiet Hours</label>
+        <div class="row">
+          <label>Start Hour (0-23) <input id="cfgQuietStart" type="number" min="0" max="23"></label>
+          <label>End Hour (0-23) <input id="cfgQuietEnd" type="number" min="0" max="23"></label>
+        </div>
+        <label class="chk"><input id="cfgQuietClock" type="checkbox"> Show Dim Clock During Quiet Hours</label>
+      </div>
+
+      <div class="card">
+        <h2>Slide Frequency &amp; Screensavers</h2>
+        <div class="row">
+          <label>Clock
+            <select id="cfgWClock"><option value="0">Off</option><option value="1">1x</option><option value="2">2x</option><option value="3">3x</option><option value="4">4x</option><option value="5">5x</option></select>
+          </label>
+          <label>Quotes
+            <select id="cfgWQuotes"><option value="0">Off</option><option value="1">1x</option><option value="2">2x</option><option value="3">3x</option><option value="4">4x</option><option value="5">5x</option></select>
+          </label>
+          <label>Weather
+            <select id="cfgWWeather"><option value="0">Off</option><option value="1">1x</option><option value="2">2x</option><option value="3">3x</option><option value="4">4x</option><option value="5">5x</option></select>
+          </label>
+          <label>News
+            <select id="cfgWNews"><option value="0">Off</option><option value="1">1x</option><option value="2">2x</option><option value="3">3x</option><option value="4">4x</option><option value="5">5x</option></select>
+          </label>
+          <label>Countdown
+            <select id="cfgWCountdown"><option value="0">Off</option><option value="1">1x</option><option value="2">2x</option><option value="3">3x</option><option value="4">4x</option><option value="5">5x</option></select>
+          </label>
+          <label>Custom Msg
+            <select id="cfgWCustom"><option value="0">Off</option><option value="1">1x</option><option value="2">2x</option><option value="3">3x</option><option value="4">4x</option><option value="5">5x</option></select>
+          </label>
+          <label>Screensaver
+            <select id="cfgWSaver"><option value="0">Off</option><option value="1">1x</option><option value="2">2x</option><option value="3">3x</option><option value="4">4x</option><option value="5">5x</option></select>
+          </label>
+          <label>Screensaver Effect
+            <select id="cfgSaverMode"><option value="0">Random</option><option value="1">Snake</option><option value="2">Matrix Rain</option><option value="3">Sparkle</option></select>
+          </label>
+        </div>
+        <label>Screensaver Duration (sec) <input id="cfgSaverSec" type="number" min="3" max="60"></label>
+        <label>Countdown Label <input id="cfgCdLabel" type="text" maxlength="23"></label>
+        <label>Countdown Target Date/Time <input id="cfgCdDate" type="datetime-local"></label>
+        <label>Custom Message <input id="cfgCustomMsg" type="text" maxlength="127"></label>
+        <button class="btn" onclick="saveConfig()">Save Display Settings</button>
+      </div>
+    </section>
+
+    <section id="tab-sources" class="panel">
+      <div class="card">
+        <h2>World Clocks (up to 4)</h2>
+        <div class="muted">Clock 1 is your primary timezone (also used for Quiet Hours). Leave Label blank to show time only.</div>
+        <div id="clocksWrap">
+          <div class="clock-row">
+            <label class="chk"><input id="clkEn0" type="checkbox"> #1</label>
+            <input id="clkName0" type="text" maxlength="15" placeholder="Label (e.g. LON)">
+            <select id="clkTz0" class="tz-select"></select>
+          </div>
+          <div class="clock-row">
+            <label class="chk"><input id="clkEn1" type="checkbox"> #2</label>
+            <input id="clkName1" type="text" maxlength="15" placeholder="Label (e.g. NYC)">
+            <select id="clkTz1" class="tz-select"></select>
+          </div>
+          <div class="clock-row">
+            <label class="chk"><input id="clkEn2" type="checkbox"> #3</label>
+            <input id="clkName2" type="text" maxlength="15" placeholder="Label (e.g. TYO)">
+            <select id="clkTz2" class="tz-select"></select>
+          </div>
+          <div class="clock-row">
+            <label class="chk"><input id="clkEn3" type="checkbox"> #4</label>
+            <input id="clkName3" type="text" maxlength="15" placeholder="Label (e.g. SYD)">
+            <select id="clkTz3" class="tz-select"></select>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Proxy &amp; Feeds</h2>
+        <label>Proxy Base URL <input id="cfgBaseUrl" type="text"></label>
+        <div class="row">
+          <label>Currency <input id="cfgCurrency" type="text" maxlength="6"></label>
+          <label>Units (metric/imperial) <input id="cfgUnits" type="text"></label>
+        </div>
+        <label>Crypto Symbols (comma-separated) <input id="cfgCrypto" type="text"></label>
+        <label>Stock Symbols (comma-separated) <input id="cfgStock" type="text"></label>
+        <label>News Feeds (bbc,bbc_tech,hn,techcrunch,sky) <input id="cfgNews" type="text"></label>
+        <div class="row">
+          <label>Weather City (e.g. London,GB) <input id="cfgCityName" type="text" placeholder="London,GB"></label>
+          <label>City ID (optional — <a href="https://openweathermap.org/find" target="_blank" style="color:#60a5fa">find ID</a>) <input id="cfgCityId" type="text" placeholder="Overrides city name"></label>
+        </div>
+        <button class="btn" onclick="saveConfig()">Save Data Settings</button>
+      </div>
+    </section>
+
+    <section id="tab-system" class="panel">
+      <div class="card">
+        <h2>Wi-Fi Setup</h2>
+        <button id="btnScan" class="btn secondary" onclick="scanWifi()">Scan Networks</button>
+        <div id="wifiList" class="wifi-list"></div>
+        <label>SSID <input id="wifiSsid" type="text" maxlength="32"></label>
+        <label>Password <input id="wifiPass" type="password" maxlength="64"></label>
+        <button class="btn" onclick="saveWifi()">Save Wi-Fi &amp; Reboot</button>
+      </div>
+
+      <div class="card">
+        <h2>OTA Firmware / LittleFS Update</h2>
+        <input id="otaFile" type="file" accept=".bin">
+        <div class="progress-wrap"><div id="otaBar" class="progress-bar"></div></div>
+        <div id="otaStatus" class="muted">Select firmware.bin or littlefs.bin</div>
+        <button class="btn" onclick="uploadOta()">Upload Update</button>
+      </div>
+
+      <div class="card">
+        <h2>Device</h2>
+        <div class="btn-group">
+          <button class="btn secondary" onclick="postAction('/api/reboot')">Reboot</button>
+          <button class="btn danger" onclick="if(confirm('Reset all settings?')) postAction('/api/factory-reset')">Factory Reset</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div id="toast" class="toast"></div>
+  <script src="/app.js"></script>
+</body>
+</html>

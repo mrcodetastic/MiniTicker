@@ -1,0 +1,69 @@
+#include "BrightnessService.hpp"
+
+namespace {
+
+constexpr uint32_t kSampleIntervalMs = 1000;
+
+}  // namespace
+
+BrightnessService::BrightnessService()
+    : readIdx_(0),
+      readSum_(0),
+      ldrAvg_(512),
+      lastSampleMs_(0),
+      targetBrightness_(4),
+      quietHoursActive_(false),
+      displayEnabled_(true) {
+  for (int i = 0; i < 6; ++i) {
+    readings_[i] = 512;
+    readSum_ += 512;
+  }
+}
+
+void BrightnessService::begin(const DisplayConfig& config) {
+  config_ = config;
+  targetBrightness_ = config_.brightness;
+}
+
+void BrightnessService::applyConfig(const DisplayConfig& config) {
+  config_ = config;
+}
+
+void BrightnessService::loop(uint32_t nowMs, bool timeValid, uint8_t currentHour) {
+  if ((nowMs - lastSampleMs_) >= kSampleIntervalMs) {
+    lastSampleMs_ = nowMs;
+    int raw = analogRead(A0);
+    readSum_ = readSum_ - readings_[readIdx_] + raw;
+    readings_[readIdx_] = raw;
+    readIdx_ = (readIdx_ + 1) % 6;
+    ldrAvg_ = static_cast<int>(readSum_ / 6);
+  }
+
+  quietHoursActive_ = false;
+  if (config_.quietHoursEnabled && timeValid) {
+    uint8_t s = config_.quietStartHour;
+    uint8_t e = config_.quietEndHour;
+    if (s < e) {
+      quietHoursActive_ = (currentHour >= s && currentHour < e);
+    } else if (s > e) {
+      quietHoursActive_ = (currentHour >= s || currentHour < e);
+    }
+  }
+
+  if (quietHoursActive_) {
+    targetBrightness_ = 0;
+    displayEnabled_ = config_.quietShowClock;
+    return;
+  }
+
+  displayEnabled_ = true;
+  if (config_.autoBrightness) {
+    int lo = config_.ldrMin;
+    int hi = config_.ldrMax;
+    if (hi <= lo) hi = lo + 1;
+    int clamped = constrain(ldrAvg_, lo, hi);
+    targetBrightness_ = static_cast<uint8_t>(map(clamped, lo, hi, 0, 15));
+  } else {
+    targetBrightness_ = constrain(config_.brightness, 0, 15);
+  }
+}
