@@ -106,6 +106,8 @@ async function loadConfig() {
     if (c.display) {
       $('cfgBrightness').value = c.display.brightness;
       $('cfgAutoBright').checked = c.display.autoBrightness;
+      $('cfgOffDark').checked = !!c.display.offInDarkness;
+      $('cfgDarkThresh').value = c.display.darkThreshold ?? 30;
       $('cfgSpeed').value = c.display.scrollSpeedMs;
       $('cfg24h').checked = c.display.use24hClock;
       $('cfgSprites').checked = c.display.spriteTransitions !== false;
@@ -164,6 +166,8 @@ async function saveConfig() {
     display: {
       brightness: Number($('cfgBrightness').value),
       autoBrightness: $('cfgAutoBright').checked,
+      offInDarkness: $('cfgOffDark').checked,
+      darkThreshold: Number($('cfgDarkThresh').value),
       scrollSpeedMs: Number($('cfgSpeed').value),
       use24hClock: $('cfg24h').checked,
       spriteTransitions: $('cfgSprites').checked,

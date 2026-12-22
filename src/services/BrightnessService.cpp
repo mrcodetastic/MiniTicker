@@ -3,6 +3,7 @@
 namespace {
 
 constexpr uint32_t kSampleIntervalMs = 1000;
+constexpr int kDarkHysteresis = 15;
 
 }  // namespace
 
@@ -13,6 +14,7 @@ BrightnessService::BrightnessService()
       lastSampleMs_(0),
       targetBrightness_(4),
       quietHoursActive_(false),
+      darkOffActive_(false),
       displayEnabled_(true) {
   for (int i = 0; i < 6; ++i) {
     readings_[i] = 512;
@@ -48,6 +50,23 @@ void BrightnessService::loop(uint32_t nowMs, bool timeValid, uint8_t currentHour
     } else if (s > e) {
       quietHoursActive_ = (currentHour >= s || currentHour < e);
     }
+  }
+
+  if (config_.offInDarkness) {
+    int thresh = static_cast<int>(config_.darkThreshold);
+    if (!darkOffActive_ && ldrAvg_ <= thresh) {
+      darkOffActive_ = true;
+    } else if (darkOffActive_ && ldrAvg_ >= (thresh + kDarkHysteresis)) {
+      darkOffActive_ = false;
+    }
+  } else {
+    darkOffActive_ = false;
+  }
+
+  if (darkOffActive_) {
+    targetBrightness_ = 0;
+    displayEnabled_ = false;
+    return;
   }
 
   if (quietHoursActive_) {

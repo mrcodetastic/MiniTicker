@@ -69,6 +69,8 @@ DisplayConfig::DisplayConfig()
       autoBrightness(true),
       ldrMin(25),
       ldrMax(900),
+      offInDarkness(false),
+      darkThreshold(30),
       quietHoursEnabled(false),
       quietStartHour(23),
       quietEndHour(7),
@@ -168,6 +170,8 @@ void AppConfig::toJson(JsonObject& out, bool maskPassword) const {
   d["autoBrightness"] = display.autoBrightness;
   d["ldrMin"] = display.ldrMin;
   d["ldrMax"] = display.ldrMax;
+  d["offInDarkness"] = display.offInDarkness;
+  d["darkThreshold"] = display.darkThreshold;
   d["quietHoursEnabled"] = display.quietHoursEnabled;
   d["quietStartHour"] = display.quietStartHour;
   d["quietEndHour"] = display.quietEndHour;
@@ -241,6 +245,8 @@ void AppConfig::fromJson(JsonObjectConst in) {
     if (d.containsKey("autoBrightness")) display.autoBrightness = d["autoBrightness"] | true;
     if (d.containsKey("ldrMin")) display.ldrMin = constrain((int)(d["ldrMin"] | 25), 0, 1023);
     if (d.containsKey("ldrMax")) display.ldrMax = constrain((int)(d["ldrMax"] | 900), 1, 1024);
+    if (d.containsKey("offInDarkness")) display.offInDarkness = d["offInDarkness"] | false;
+    if (d.containsKey("darkThreshold")) display.darkThreshold = constrain((int)(d["darkThreshold"] | 30), 0, 1023);
     if (d.containsKey("quietHoursEnabled")) display.quietHoursEnabled = d["quietHoursEnabled"] | false;
     if (d.containsKey("quietStartHour")) display.quietStartHour = constrain((int)(d["quietStartHour"] | 23), 0, 23);
     if (d.containsKey("quietEndHour")) display.quietEndHour = constrain((int)(d["quietEndHour"] | 7), 0, 23);

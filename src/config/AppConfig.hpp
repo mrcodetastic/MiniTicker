@@ -43,6 +43,8 @@ struct DisplayConfig {
   bool autoBrightness;
   uint16_t ldrMin;
   uint16_t ldrMax;
+  bool offInDarkness;
+  uint16_t darkThreshold;
   bool quietHoursEnabled;
   uint8_t quietStartHour;
   uint8_t quietEndHour;

@@ -14,6 +14,7 @@ class BrightnessService {
 
   uint8_t targetBrightness() const { return targetBrightness_; }
   bool isQuietHours() const { return quietHoursActive_; }
+  bool isDarkOff() const { return darkOffActive_; }
   bool displayEnabled() const { return displayEnabled_; }
   int ldrAverage() const { return ldrAvg_; }
 
@@ -26,5 +27,6 @@ class BrightnessService {
   uint32_t lastSampleMs_;
   uint8_t targetBrightness_;
   bool quietHoursActive_;
+  bool darkOffActive_;
   bool displayEnabled_;
 };
