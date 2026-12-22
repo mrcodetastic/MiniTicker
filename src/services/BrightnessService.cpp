@@ -3,7 +3,7 @@
 namespace {
 
 constexpr uint32_t kSampleIntervalMs = 1000;
-constexpr int kDarkHysteresis = 15;
+constexpr int kDarkHysteresis = 5;
 
 }  // namespace
 
@@ -29,6 +29,7 @@ void BrightnessService::begin(const DisplayConfig& config) {
 
 void BrightnessService::applyConfig(const DisplayConfig& config) {
   config_ = config;
+  darkOffActive_ = false;
 }
 
 void BrightnessService::loop(uint32_t nowMs, bool timeValid, uint8_t currentHour) {

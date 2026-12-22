@@ -89,7 +89,11 @@ async function fetchStatus() {
     $('statBright').textContent = s.ldr + ' / ' + s.brightness;
     const dispLive = $('dispLiveBright');
     if (dispLive) {
-      dispLive.textContent = `Live: Brightness ${s.brightness}/15 · LDR ${s.ldr}${s.quietHours ? ' (Quiet Hours)' : ''}`;
+      const flags = [];
+      if (s.darkOff) flags.push('Dark Off');
+      if (s.quietHours) flags.push('Quiet Hours');
+      const suffix = flags.length ? ` (${flags.join(', ')})` : '';
+      dispLive.textContent = `Live: Brightness ${s.brightness}/15 · LDR ${s.ldr}${suffix}`;
     }
     $('statHeap').textContent = Math.round(s.freeHeap / 1024) + ' KB';
 

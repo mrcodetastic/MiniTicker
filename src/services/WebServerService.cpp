@@ -95,6 +95,7 @@ void WebServerService::handleStatus() {
   doc["ldr"] = brightness_->ldrAverage();
   doc["brightness"] = brightness_->targetBrightness();
   doc["quietHours"] = brightness_->isQuietHours();
+  doc["darkOff"] = brightness_->isDarkOff();
 
   JsonObject pomo = doc.createNestedObject("pomodoro");
   pomodoro_->toJson(pomo);

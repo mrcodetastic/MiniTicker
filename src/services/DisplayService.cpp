@@ -495,6 +495,11 @@ void DisplayService::loop(uint32_t nowMs,
   if (enabled != lastDisplayEnabled_) {
     lastDisplayEnabled_ = enabled;
     parola_.displayShutdown(!enabled);
+    if (enabled) {
+      parola_.displayClear();
+      lastBrightness_ = 255;  // Force intensity re-apply on wake (helps clone MAX7219s)
+      idleBetweenSlides_ = true;
+    }
   }
   if (!enabled) {
     idleBetweenSlides_ = true;
