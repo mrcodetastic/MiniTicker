@@ -24,8 +24,6 @@ uint8_t clampWeight(int v) {
 }  // namespace
 
 WifiConfig::WifiConfig() {
-  ssid[0] = '\0';
-  password[0] = '\0';
   copyStr(hostname, sizeof(hostname), "miniticker");
 }
 
@@ -119,14 +117,14 @@ bool AppConfig::load() {
     return false;
   }
   fromJson(doc.as<JsonObjectConst>());
-  Serial.printf("[cfg] loaded (ssid='%s')\n", wifi.ssid);
+  Serial.printf("[cfg] loaded (hostname='%s')\n", wifi.hostname);
   return true;
 }
 
 bool AppConfig::save() const {
   DynamicJsonDocument doc(2560);
   JsonObject root = doc.to<JsonObject>();
-  toJson(root, false);
+  toJson(root);
 
   File f = LittleFS.open(kConfigPath, "w");
   if (!f) {
@@ -135,14 +133,13 @@ bool AppConfig::save() const {
   }
   size_t written = serializeJson(doc, f);
   f.close();
-  Serial.printf("[cfg] saved %u bytes (ssid='%s')\n", static_cast<unsigned>(written), wifi.ssid);
+  Serial.printf("[cfg] saved %u bytes (hostname='%s')\n",
+                static_cast<unsigned>(written), wifi.hostname);
   return written > 0;
 }
 
-void AppConfig::toJson(JsonObject& out, bool maskPassword) const {
+void AppConfig::toJson(JsonObject& out) const {
   JsonObject w = out.createNestedObject("wifi");
-  w["ssid"] = wifi.ssid;
-  w["password"] = (maskPassword && wifi.password[0] != '\0') ? "********" : wifi.password;
   w["hostname"] = wifi.hostname;
 
   JsonObject p = out.createNestedObject("proxy");
@@ -197,13 +194,6 @@ void AppConfig::toJson(JsonObject& out, bool maskPassword) const {
 void AppConfig::fromJson(JsonObjectConst in) {
   if (in.containsKey("wifi")) {
     JsonObjectConst w = in["wifi"];
-    if (w.containsKey("ssid")) copyStr(wifi.ssid, sizeof(wifi.ssid), w["ssid"] | "");
-    if (w.containsKey("password")) {
-      const char* pw = w["password"] | "";
-      if (strcmp(pw, "********") != 0) {
-        copyStr(wifi.password, sizeof(wifi.password), pw);
-      }
-    }
     if (w.containsKey("hostname")) {
       const char* h = w["hostname"] | "miniticker";
       if (*h) copyStr(wifi.hostname, sizeof(wifi.hostname), h);

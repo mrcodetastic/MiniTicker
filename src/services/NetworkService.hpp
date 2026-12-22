@@ -22,14 +22,20 @@ class NetworkService {
   const char* apSsid() const { return "MiniTicker-Setup"; }
   const char* hostname() const { return config_.hostname; }
 
+  bool saveCredentials(const char* ssid, const char* password);
+  void clearCredentials();
+  String savedSsid() const;
+
   void scanNetworksJson(JsonArray& out) const;
 
  private:
-  void startApMode();
+  void startApMode(bool hasSavedCredentials);
 
   WifiConfig config_;
   DNSServer dnsServer_;
   bool apMode_;
+  bool hasSavedCredentials_;
   bool mdnsStarted_;
   uint32_t lastReconnectMs_;
+  uint32_t apStartMs_;
 };

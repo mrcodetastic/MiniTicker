@@ -4,8 +4,6 @@
 #include <ArduinoJson.h>
 
 struct WifiConfig {
-  char ssid[33];
-  char password[65];
   char hostname[32];
 
   WifiConfig();
@@ -82,6 +80,6 @@ struct AppConfig {
   bool save() const;
   void resetDefaults();
 
-  void toJson(JsonObject& out, bool maskPassword = true) const;
+  void toJson(JsonObject& out) const;
   void fromJson(JsonObjectConst in);
 };

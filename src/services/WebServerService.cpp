@@ -114,7 +114,8 @@ void WebServerService::handleStatus() {
 void WebServerService::handleGetConfig() {
   DynamicJsonDocument doc(2560);
   JsonObject root = doc.to<JsonObject>();
-  config_->toJson(root, true);
+  config_->toJson(root);
+  root["wifi"]["ssid"] = network_->savedSsid();
 
   String out;
   serializeJson(doc, out);
@@ -171,13 +172,8 @@ void WebServerService::handleWifiSave() {
     return;
   }
 
-  strncpy(config_->wifi.ssid, ssid, sizeof(config_->wifi.ssid) - 1);
-  config_->wifi.ssid[sizeof(config_->wifi.ssid) - 1] = '\0';
-  strncpy(config_->wifi.password, password, sizeof(config_->wifi.password) - 1);
-  config_->wifi.password[sizeof(config_->wifi.password) - 1] = '\0';
-
-  Serial.printf("[web] saving Wi-Fi ssid='%s'\n", config_->wifi.ssid);
-  if (!config_->save()) {
+  Serial.printf("[web] saving Wi-Fi ssid='%s' to flash\n", ssid);
+  if (!network_->saveCredentials(ssid, password)) {
     server_.send(500, "application/json", "{\"ok\":false,\"error\":\"save failed\"}");
     return;
   }
@@ -229,6 +225,7 @@ void WebServerService::handleReboot() {
 void WebServerService::handleFactoryReset() {
   config_->resetDefaults();
   config_->save();
+  network_->clearCredentials();
   server_.send(200, "application/json", "{\"ok\":true}");
   delay(300);
   ESP.restart();
