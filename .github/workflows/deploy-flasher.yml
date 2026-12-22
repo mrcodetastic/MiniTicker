@@ -1,0 +1,110 @@
+name: Build & Deploy Web Flasher
+
+on:
+  push:
+    branches: ["main"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Cache PlatformIO
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/pip
+            ~/.platformio/.cache
+          key: ${{ runner.os }}-pio-${{ hashFiles('platformio.ini') }}
+          restore-keys: |
+            ${{ runner.os }}-pio-
+
+      - name: Install PlatformIO
+        run: pip install --upgrade platformio
+
+      - name: Build ESP8266 firmware and LittleFS image
+        run: |
+          pio run -e d1_mini
+          pio run -e d1_mini --target buildfs
+
+      - name: Assemble GitHub Pages site
+        run: |
+          mkdir -p _site/firmware
+          cp -r web-flasher/* _site/
+          cp .pio/build/d1_mini/firmware.bin _site/firmware/firmware.bin
+          cp .pio/build/d1_mini/littlefs.bin _site/firmware/littlefs.bin
+
+          python3 - <<'PY'
+          import datetime
+          import json
+          import os
+          import re
+          from pathlib import Path
+
+          ini_text = Path("platformio.ini").read_text(encoding="utf-8")
+          m = re.search(r'MINITICKER_FW_VERSION=\\"([^\\"]+)\\"', ini_text)
+          version = m.group(1) if m else "1.0.0"
+
+          fw_path = Path("_site/firmware/firmware.bin")
+          fs_path = Path("_site/firmware/littlefs.bin")
+
+          manifest = {
+              "name": "MiniTicker",
+              "version": version,
+              "board": "d1_mini",
+              "chip": "ESP8266",
+              "ldscript": "eagle.flash.4m1m.ld",
+              "commit": os.environ.get("GITHUB_SHA", ""),
+              "built_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+              "firmware": {
+                  "path": "./firmware/firmware.bin",
+                  "offset": 0x000000,
+                  "size": fw_path.stat().st_size,
+              },
+              "littlefs": {
+                  "path": "./firmware/littlefs.bin",
+                  "offset": 0x300000,
+                  "size": fs_path.stat().st_size,
+              },
+          }
+          Path("_site/firmware/manifest.json").write_text(
+              json.dumps(manifest, indent=2) + "\n", encoding="utf-8"
+          )
+          print(json.dumps(manifest, indent=2))
+          PY
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: "_site"
+
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

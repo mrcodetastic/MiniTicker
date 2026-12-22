@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MiniTicker Web Flasher — ESP8266 Firmware &amp; Filesystem Installer</title>
+  <meta
+    name="description"
+    content="Flash MiniTicker firmware and LittleFS Web UI directly to your ESP8266 (Wemos D1 Mini) over USB from your browser. Performs a full flash wipe, flashes firmware and filesystem, and reboots."
+  />
+  <link
+    rel="icon"
+    type="image/svg+xml"
+    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230a0b0e'/%3E%3Ccircle cx='11' cy='11' r='3.5' fill='%23ff3b30'/%3E%3Ccircle cx='21' cy='11' r='3.5' fill='%23ff3b30' fill-opacity='0.35'/%3E%3Ccircle cx='11' cy='21' r='3.5' fill='%23ff3b30'/%3E%3Ccircle cx='21' cy='21' r='3.5' fill='%23ff3b30'/%3E%3C/svg%3E"
+  />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@600;700&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <div class="page-shell">
+    <header class="site-header">
+      <div class="brand-group">
+        <div class="brand-mark" aria-hidden="true">
+          <span></span><span></span><span></span><span></span>
+        </div>
+        <div>
+          <div class="brand-title">MiniTicker</div>
+          <div class="brand-sub">ESP8266 USB Web Flasher</div>
+        </div>
+      </div>
+
+      <nav class="header-actions" aria-label="Utilities">
+        <button id="openMonitorBtn" class="btn btn-ghost" type="button">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="4 17 10 11 4 5"></polyline>
+            <line x1="12" y1="19" x2="20" y2="19"></line>
+          </svg>
+          Serial Monitor
+        </button>
+        <a
+          class="btn btn-ghost"
+          href="https://github.com/mrcodetastic/MiniTicker"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.02 10.02 0 0 0 22 12.017C22 6.484 17.522 2 12 2Z" />
+          </svg>
+          GitHub
+        </a>
+      </nav>
+    </header>
+
+    <main class="main-content">
+      <section class="hero">
+        <h1>Install MiniTicker over USB</h1>
+        <p class="hero-lead">
+          Connect your Wemos D1 Mini (ESP8266) via USB. This installer performs a complete
+          flash wipe, writes both the firmware and LittleFS Web UI, and reboots into setup mode.
+        </p>
+      </section>
+
+      <!-- Browser Compatibility Banner (shown only if Web Serial is unavailable) -->
+      <div id="browserWarning" class="alert alert-warning hidden" role="alert">
+        <div class="alert-icon" aria-hidden="true">!</div>
+        <div>
+          <strong>Web Serial API not supported in this browser.</strong>
+          <p>
+            Please open this page in a desktop Chromium browser such as
+            <strong>Google Chrome</strong>, <strong>Microsoft Edge</strong>,
+            <strong>Brave</strong>, or <strong>Opera</strong> over HTTPS (or localhost).
+          </p>
+        </div>
+      </div>
+
+      <!-- Primary Flasher Instrument Card -->
+      <section class="flasher-panel" aria-label="Firmware Flasher">
+        <!-- Simulated 64x8 MAX7219 LED Matrix Display -->
+        <div class="matrix-bezel">
+          <div class="matrix-bezel-meta">
+            <span class="mono-label">MAX7219 64×8 PREVIEW</span>
+            <span id="deviceBadge" class="device-badge">NO DEVICE CONNECTED</span>
+          </div>
+          <div class="matrix-screen">
+            <canvas id="ledMatrixCanvas" width="640" height="80" aria-label="Simulated 64 by 8 LED dot matrix display"></canvas>
+          </div>
+        </div>
+
+        <!-- Firmware Source Tabs -->
+        <div class="source-section">
+          <div class="section-header-row">
+            <span class="section-label">Firmware Package</span>
+            <div class="segmented" role="tablist" aria-label="Firmware source">
+              <button id="tabOfficial" class="seg-btn active" type="button" role="tab" aria-selected="true">
+                Official Build
+              </button>
+              <button id="tabCustom" class="seg-btn" type="button" role="tab" aria-selected="false">
+                Custom .bin Files
+              </button>
+            </div>
+          </div>
+
+          <!-- Official Manifest Panel -->
+          <div id="officialSourcePanel" class="source-box">
+            <div id="manifestLoading" class="manifest-status">
+              <span class="spinner" aria-hidden="true"></span>
+              <span>Checking latest MiniTicker build…</span>
+            </div>
+
+            <div id="manifestReady" class="manifest-ready hidden">
+              <div class="release-row">
+                <div>
+                  <div class="release-name">
+                    <span id="releaseVersion">v1.0.0</span>
+                    <span id="releaseCommit" class="mono-chip">main</span>
+                  </div>
+                  <div id="releaseMeta" class="release-meta">Wemos D1 Mini · ESP8266 · 4 MB Flash (LittleFS)</div>
+                </div>
+                <div class="partition-chips">
+                  <div class="part-chip">
+                    <span class="part-name">firmware.bin</span>
+                    <span class="part-addr">0x000000</span>
+                    <span id="fwSizeLabel" class="part-size">—</span>
+                  </div>
+                  <div class="part-chip">
+                    <span class="part-name">littlefs.bin</span>
+                    <span class="part-addr">0x300000</span>
+                    <span id="fsSizeLabel" class="part-size">—</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div id="manifestMissing" class="manifest-missing hidden">
+              <p>
+                <strong>No prebuilt binaries found at <code>./firmware/manifest.json</code>.</strong>
+                If you are running locally before a GitHub Pages build, switch to
+                <button id="switchToCustomBtn" class="inline-link" type="button">Custom .bin Files</button>
+                and select <code>.pio/build/d1_mini/firmware.bin</code> and <code>littlefs.bin</code>.
+              </p>
+            </div>
+          </div>
+
+          <!-- Custom File Picker Panel -->
+          <div id="customSourcePanel" class="source-box hidden">
+            <div class="file-grid">
+              <label class="file-drop" for="customFwInput" id="fwDropZone">
+                <input id="customFwInput" type="file" accept=".bin" />
+                <div class="file-drop-top">
+                  <span class="file-drop-title">Firmware Binary</span>
+                  <span class="mono-chip">0x000000</span>
+                </div>
+                <div id="customFwStatus" class="file-drop-sub">Select or drop firmware.bin</div>
+              </label>
+
+              <label class="file-drop" for="customFsInput" id="fsDropZone">
+                <input id="customFsInput" type="file" accept=".bin" />
+                <div class="file-drop-top">
+                  <span class="file-drop-title">LittleFS Filesystem</span>
+                  <span class="mono-chip">0x300000</span>
+                </div>
+                <div id="customFsStatus" class="file-drop-sub">Select or drop littlefs.bin</div>
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <!-- Flash Pipeline Steps -->
+        <ol class="pipeline" aria-label="Flashing steps">
+          <li id="step-connect" class="pipe-step" data-state="idle">
+            <span class="pipe-dot" aria-hidden="true">1</span>
+            <span class="pipe-name">Connect</span>
+          </li>
+          <li id="step-erase" class="pipe-step" data-state="idle">
+            <span class="pipe-dot" aria-hidden="true">2</span>
+            <span class="pipe-name">Wipe Flash</span>
+          </li>
+          <li id="step-fw" class="pipe-step" data-state="idle">
+            <span class="pipe-dot" aria-hidden="true">3</span>
+            <span class="pipe-name">Firmware</span>
+          </li>
+          <li id="step-fs" class="pipe-step" data-state="idle">
+            <span class="pipe-dot" aria-hidden="true">4</span>
+            <span class="pipe-name">Filesystem</span>
+          </li>
+          <li id="step-reboot" class="pipe-step" data-state="idle">
+            <span class="pipe-dot" aria-hidden="true">5</span>
+            <span class="pipe-name">Reboot</span>
+          </li>
+        </ol>
+
+        <!-- Progress Readout -->
+        <div id="progressArea" class="progress-area hidden" aria-live="polite">
+          <div class="progress-header">
+            <span id="progressLabel">Ready</span>
+            <span id="progressPct" class="mono-value">0%</span>
+          </div>
+          <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="progressBar">
+            <div id="progressFill" class="progress-fill"></div>
+          </div>
+          <div id="progressSub" class="progress-sub"></div>
+        </div>
+
+        <!-- Flash Error Notice -->
+        <div id="errorBanner" class="alert alert-error hidden" role="alert">
+          <div class="alert-icon" aria-hidden="true">×</div>
+          <div>
+            <strong id="errorTitle">Flashing failed</strong>
+            <p id="errorMessage"></p>
+          </div>
+        </div>
+
+        <!-- Post-Flash Success Banner -->
+        <div id="successBanner" class="alert alert-success hidden" role="status">
+          <div class="alert-icon" aria-hidden="true">✓</div>
+          <div class="success-body">
+            <strong>MiniTicker flashed and rebooted!</strong>
+            <p>
+              Wait a few seconds for the LED matrix to scroll <code>SETUP: MiniTicker-Setup 192.168.4.1</code>,
+              then connect to the <strong>MiniTicker-Setup</strong> Wi-Fi network to configure your Wi-Fi and clocks.
+            </p>
+            <div class="success-actions">
+              <button id="postFlashMonitorBtn" class="btn btn-secondary btn-sm" type="button">
+                Open Serial Monitor (115200)
+              </button>
+              <button id="flashAnotherBtn" class="btn btn-ghost btn-sm" type="button">
+                Flash Another Board
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Controls Footer -->
+        <div class="controls-bar">
+          <div class="options-row">
+            <div class="option-item">
+              <label for="baudSelect">Baud Rate</label>
+              <select id="baudSelect">
+                <option value="115200">115200 (Safe)</option>
+                <option value="460800" selected>460800 (Recommended)</option>
+                <option value="921600">921600 (Fast)</option>
+              </select>
+            </div>
+
+            <div class="erase-guarantee" title="Always runs a full chip erase before writing firmware and LittleFS">
+              <span class="erase-indicator" aria-hidden="true"></span>
+              <span>Full flash wipe enabled</span>
+            </div>
+          </div>
+
+          <button id="flashBtn" class="btn btn-primary btn-lg" type="button">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
+            </svg>
+            <span id="flashBtnLabel">Connect &amp; Flash MiniTicker</span>
+          </button>
+        </div>
+
+        <!-- Collapsible Console Log -->
+        <details id="logDetails" class="log-details">
+          <summary class="log-summary">
+            <span>Flasher Console</span>
+            <span id="logLineCount" class="mono-chip">0 lines</span>
+          </summary>
+          <div class="log-toolbar">
+            <span class="mono-label">esptool-js output</span>
+            <div class="log-toolbar-actions">
+              <button id="copyLogBtn" class="btn btn-ghost btn-xs" type="button">Copy</button>
+              <button id="clearLogBtn" class="btn btn-ghost btn-xs" type="button">Clear</button>
+            </div>
+          </div>
+          <pre id="flashLog" class="console-output" aria-live="off"></pre>
+        </details>
+      </section>
+
+      <!-- Compact Reference Section -->
+      <section class="info-grid" aria-label="Setup and Hardware Reference">
+        <article class="info-block">
+          <h2>Before You Flash</h2>
+          <ul class="clean-list">
+            <li>Use a <strong>data-capable USB cable</strong> (charge-only cables will not appear as a serial port).</li>
+            <li>Close Arduino IDE, PlatformIO serial monitors, or any other app holding the COM/USB port.</li>
+            <li>Target board: <strong>Wemos D1 Mini</strong> or compatible ESP8266 with <strong>4 MB flash</strong> (<code>eagle.flash.4m1m.ld</code>).</li>
+            <li>Need USB drivers? Most D1 Mini boards use <strong>CH340</strong> or <strong>CP2102</strong> USB-to-UART chips.</li>
+          </ul>
+        </article>
+
+        <article class="info-block">
+          <h2>Wiring &amp; First Boot</h2>
+          <dl class="pinout-list">
+            <div><dt>5V / GND</dt><dd>MAX7219 VCC &amp; GND (5V, 1A+ supply)</dd></div>
+            <div><dt>D5 (GPIO14)</dt><dd>MAX7219 CLK</dd></div>
+            <div><dt>D7 (GPIO13)</dt><dd>MAX7219 DIN</dd></div>
+            <div><dt>D8 (GPIO15)</dt><dd>MAX7219 CS</dd></div>
+            <div><dt>A0 (Optional)</dt><dd>LDR to 3V3 + 10 kΩ to GND</dd></div>
+          </dl>
+          <p class="info-footnote">
+            After flashing, join Wi-Fi <code>MiniTicker-Setup</code> and browse to <code>http://192.168.4.1</code>.
+          </p>
+        </article>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <span>MiniTicker · Powered by <code>esptool-js</code> &amp; Web Serial API</span>
+      <span>Flashes <code>0x000000</code> (Firmware) + <code>0x300000</code> (LittleFS)</span>
+    </footer>
+  </div>
+
+  <!-- Serial Monitor Modal -->
+  <div id="monitorModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="monitorTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div>
+          <h2 id="monitorTitle">Serial Monitor</h2>
+          <p class="modal-sub">115200 baud · Live ESP8266 UART output</p>
+        </div>
+        <button id="closeMonitorBtn" class="icon-btn" type="button" aria-label="Close serial monitor">×</button>
+      </div>
+
+      <div class="monitor-toolbar">
+        <div class="monitor-controls-left">
+          <button id="monitorConnectBtn" class="btn btn-primary btn-sm" type="button">Connect</button>
+          <button id="monitorResetBtn" class="btn btn-secondary btn-sm" type="button" disabled>Reset Board</button>
+        </div>
+        <div class="monitor-controls-right">
+          <label class="inline-check">
+            <input id="monitorAutoScroll" type="checkbox" checked />
+            <span>Auto-scroll</span>
+          </label>
+          <button id="monitorCopyBtn" class="btn btn-ghost btn-xs" type="button">Copy</button>
+          <button id="monitorClearBtn" class="btn btn-ghost btn-xs" type="button">Clear</button>
+        </div>
+      </div>
+
+      <pre id="monitorOutput" class="console-output monitor-console"></pre>
+    </div>
+  </div>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

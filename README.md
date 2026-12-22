@@ -62,6 +62,21 @@ A modernized **ESP8266** firmware and self-contained Web UI for driving a **64×
 
 ---
 
+## Online Web Flasher (Recommended)
+
+Flash MiniTicker directly from your browser over USB — no PlatformIO or Python setup required:
+
+1. Open the **[MiniTicker Web Flasher](https://mrcodetastic.github.io/MiniTicker/)** in **Google Chrome**, **Microsoft Edge**, **Brave**, or **Opera** (desktop).
+2. Connect your **Wemos D1 Mini (ESP8266, 4 MB flash)** using a data-capable USB cable.
+3. Click **Connect & Flash MiniTicker** and select your USB serial port.
+4. The flasher automatically verifies the chip is an ESP8266, **wipes the entire flash memory**, writes both `firmware.bin` (`0x000000`) and `littlefs.bin` (`0x300000`), and reboots into `MiniTicker-Setup`.
+
+> **Tip**: You can also switch to **Custom .bin Files** inside the Web Flasher to flash your own locally compiled `.pio/build/d1_mini/firmware.bin` and `littlefs.bin`, or open the built-in **115200-baud Serial Monitor** to view boot logs.
+
+*(To publish the Web Flasher on your fork, enable **Settings → Pages → Source: GitHub Actions**; the included [deploy-flasher.yml](.github/workflows/deploy-flasher.yml) workflow compiles the firmware and LittleFS images and deploys them automatically on every push to `main`.)*
+
+---
+
 ## Building & Flashing (PlatformIO)
 
 1. Open the `MiniTicker/` folder in VS Code with PlatformIO (or use the `pio` CLI).
@@ -102,7 +117,10 @@ Once connected to your Wi-Fi, you can update without USB:
 
 ```text
 MiniTicker/
+├── .github/workflows/
+│   └── deploy-flasher.yml         # Builds firmware + LittleFS & deploys Web Flasher to GitHub Pages
 ├── platformio.ini                 # ESP8266 (d1_mini), LittleFS, MD_Parola, ArduinoJson
+├── web-flasher/                   # Browser USB flasher (Web Serial + esptool-js)
 ├── data/www/                      # Self-contained dark-mode Web UI (index.html, style.css, app.js)
 ├── media/                         # Product renders
 └── src/
