@@ -410,8 +410,7 @@ async function runFlashWorkflow() {
       );
     }
 
-    const flashSize = (await esploader.detectFlashSize().catch(() => null)) || "4MB";
-    els.deviceBadge.textContent = `${chipName} · ${flashSize}`;
+    els.deviceBadge.textContent = `${chipName} · 4MB (D1 Mini)`;
     els.deviceBadge.classList.add("connected");
     setStepState("connect", "done");
 
@@ -445,9 +444,9 @@ async function runFlashWorkflow() {
 
     await esploader.writeFlash({
       fileArray,
-      flashMode: "keep",
-      flashFreq: "keep",
-      flashSize: "detect",
+      flashMode: "dio",
+      flashFreq: "40m",
+      flashSize: "4MB",
       eraseAll: false, // Already performed full eraseFlash() above
       compress: true,
       reportProgress: (fileIndex, written, total) => {
