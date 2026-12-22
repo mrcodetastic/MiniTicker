@@ -23,8 +23,6 @@ A modernized **ESP8266** firmware and self-contained Web UI for driving a **64×
 - **Built-in Wi-Fi Manager (Zero Third-Party Portal Libraries)**: On first boot or if Wi-Fi is unavailable, broadcasts `MiniTicker-Setup` (`192.168.4.1`) with a captive portal and network scanner.
 - **Web UI & OTA Updates**: Dark-mode responsive UI served from LittleFS, with streaming Web UI OTA for both `firmware.bin` and `littlefs.bin` plus `ArduinoOTA` support.
 
-![MiniTicker World Clock and Pac-Man Sprite](media/modes_showcase.jpg)
-
 ---
 
 ## Hardware & Wiring Guide
