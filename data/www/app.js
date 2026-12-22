@@ -87,6 +87,10 @@ async function fetchStatus() {
     $('statIp').textContent = s.ip;
     $('statRssi').textContent = s.rssi ? s.rssi + ' dBm' : '-';
     $('statBright').textContent = s.ldr + ' / ' + s.brightness;
+    const dispLive = $('dispLiveBright');
+    if (dispLive) {
+      dispLive.textContent = `Live: Brightness ${s.brightness}/15 · LDR ${s.ldr}${s.quietHours ? ' (Quiet Hours)' : ''}`;
+    }
     $('statHeap').textContent = Math.round(s.freeHeap / 1024) + ' KB';
 
     if (s.pomodoro) {
@@ -105,6 +109,7 @@ async function loadConfig() {
     const c = await r.json();
     if (c.display) {
       $('cfgBrightness').value = c.display.brightness;
+      $('cfgBrightnessVal').textContent = c.display.brightness;
       $('cfgAutoBright').checked = c.display.autoBrightness;
       $('cfgOffDark').checked = !!c.display.offInDarkness;
       $('cfgDarkThresh').value = c.display.darkThreshold ?? 30;
@@ -283,6 +288,7 @@ async function postAction(url) {
 }
 
 $('btnRefresh').onclick = () => postAction('/api/refresh');
+$('cfgBrightness').oninput = () => ($('cfgBrightnessVal').textContent = $('cfgBrightness').value);
 
 loadConfig();
 fetchStatus();

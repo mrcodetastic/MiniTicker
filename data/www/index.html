@@ -55,7 +55,8 @@
     <section id="tab-display" class="panel">
       <div class="card">
         <h2>Display &amp; Brightness</h2>
-        <label>Brightness (0-15) <input id="cfgBrightness" type="range" min="0" max="15"></label>
+        <div id="dispLiveBright" class="muted">Live: --</div>
+        <label>Brightness (<span id="cfgBrightnessVal">4</span>/15) <input id="cfgBrightness" type="range" min="0" max="15"></label>
         <label class="chk"><input id="cfgAutoBright" type="checkbox"> Auto-Brightness (LDR)</label>
         <label class="chk"><input id="cfgOffDark" type="checkbox"> Turn Off Display in Darkness (LDR)</label>
         <label>Darkness Threshold (ADC 0-1023) <input id="cfgDarkThresh" type="number" min="0" max="1023"></label>
