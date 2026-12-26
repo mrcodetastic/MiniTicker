@@ -9,7 +9,7 @@ class BrightnessService {
   BrightnessService();
 
   void begin(const DisplayConfig& config);
-  void applyConfig(const DisplayConfig& config);
+  void onConfigChanged();
   void loop(uint32_t nowMs, bool timeValid, uint8_t currentHour);
 
   uint8_t targetBrightness() const { return targetBrightness_; }
@@ -19,13 +19,18 @@ class BrightnessService {
   int ldrAverage() const { return ldrAvg_; }
 
  private:
-  DisplayConfig config_;
-  int readings_[6];
+  void recalculate(bool timeValid, uint8_t currentHour);
+
+  const DisplayConfig* config_;
+  int16_t readings_[6];
   uint8_t readIdx_;
-  long readSum_;
-  int ldrAvg_;
+  int32_t readSum_;
+  int16_t ldrAvg_;
   uint32_t lastSampleMs_;
   uint8_t targetBrightness_;
+  uint8_t lastHour_;
+  bool lastTimeValid_;
+  bool dirty_;
   bool quietHoursActive_;
   bool darkOffActive_;
   bool displayEnabled_;

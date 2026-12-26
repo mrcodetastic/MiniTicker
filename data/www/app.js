@@ -77,7 +77,13 @@ function toast(msg, isErr = false) {
   setTimeout(() => (t.style.display = 'none'), 2500);
 }
 
+let otaUploading = false;
+let statusInFlight = false;
+let statusTimer = null;
+
 async function fetchStatus() {
+  if (otaUploading || document.hidden || statusInFlight) return;
+  statusInFlight = true;
   try {
     const r = await fetch('/api/status');
     const s = await r.json();
@@ -104,8 +110,30 @@ async function fetchStatus() {
       const sec = String(rem % 60).padStart(2, '0');
       $('pomoTime').textContent = `${m}:${sec}`;
     }
-  } catch (e) {}
+  } catch (e) {} finally {
+    statusInFlight = false;
+  }
 }
+
+function startStatusPolling() {
+  if (statusTimer) return;
+  statusTimer = setInterval(fetchStatus, 2000);
+}
+
+function stopStatusPolling() {
+  if (!statusTimer) return;
+  clearInterval(statusTimer);
+  statusTimer = null;
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    stopStatusPolling();
+  } else if (!otaUploading) {
+    fetchStatus();
+    startStatusPolling();
+  }
+});
 
 async function loadConfig() {
   try {
@@ -240,18 +268,59 @@ async function pomoAction(action) {
   }
 }
 
-async function scanWifi() {
-  $('wifiList').innerHTML = '<div class="muted">Scanning...</div>';
-  const r = await fetch('/api/wifi/scan');
-  const nets = await r.json();
-  $('wifiList').innerHTML = '';
-  nets.forEach((n) => {
-    const div = document.createElement('div');
-    div.className = 'wifi-item';
-    div.innerHTML = `<span>${n.ssid}</span><span>${n.rssi} dBm</span>`;
-    div.onclick = () => ($('wifiSsid').value = n.ssid);
-    $('wifiList').appendChild(div);
-  });
+let wifiScanTimer = null;
+
+async function scanWifi(attempt = 0) {
+  const btn = $('btnScan');
+  if (wifiScanTimer) {
+    clearTimeout(wifiScanTimer);
+    wifiScanTimer = null;
+  }
+  if (attempt === 0) {
+    $('wifiList').innerHTML = '<div class="muted">Scanning...</div>';
+    if (btn) btn.disabled = true;
+  }
+
+  try {
+    const r = await fetch('/api/wifi/scan');
+    const data = await r.json();
+    if (r.status === 202 || (data && data.scanning)) {
+      if (attempt < 10) {
+        wifiScanTimer = setTimeout(() => scanWifi(attempt + 1), 1500);
+        return;
+      }
+      $('wifiList').innerHTML = '<div class="muted">Scan timed out. Try again.</div>';
+      if (btn) btn.disabled = false;
+      return;
+    }
+
+    if (!r.ok || !Array.isArray(data)) {
+      $('wifiList').innerHTML = '<div class="muted">Scan failed.</div>';
+      if (btn) btn.disabled = false;
+      return;
+    }
+
+    $('wifiList').innerHTML = '';
+    if (data.length === 0) {
+      $('wifiList').innerHTML = '<div class="muted">No networks found.</div>';
+    }
+    data.forEach((n) => {
+      const div = document.createElement('div');
+      div.className = 'wifi-item';
+      const ssidSpan = document.createElement('span');
+      ssidSpan.textContent = n.ssid || '(hidden)';
+      const rssiSpan = document.createElement('span');
+      rssiSpan.textContent = `${n.rssi} dBm`;
+      div.appendChild(ssidSpan);
+      div.appendChild(rssiSpan);
+      div.onclick = () => ($('wifiSsid').value = n.ssid || '');
+      $('wifiList').appendChild(div);
+    });
+  } catch (e) {
+    $('wifiList').innerHTML = '<div class="muted">Scan failed.</div>';
+  } finally {
+    if (!wifiScanTimer && btn) btn.disabled = false;
+  }
 }
 
 async function saveWifi() {
@@ -269,6 +338,19 @@ async function saveWifi() {
 function uploadOta() {
   const file = $('otaFile').files[0];
   if (!file) return toast('Choose a .bin file first', true);
+  otaUploading = true;
+  stopStatusPolling();
+
+  const resumePolling = (delayMs = 0) => {
+    setTimeout(() => {
+      otaUploading = false;
+      if (!document.hidden) {
+        fetchStatus();
+        startStatusPolling();
+      }
+    }, delayMs);
+  };
+
   const xhr = new XMLHttpRequest();
   const form = new FormData();
   form.append('file', file, file.name);
@@ -280,7 +362,17 @@ function uploadOta() {
     }
   };
   xhr.onload = () => {
-    toast(xhr.status === 200 ? 'Update complete! Rebooting...' : 'Upload failed', xhr.status !== 200);
+    const ok = xhr.status === 200;
+    toast(ok ? 'Update complete! Rebooting...' : 'Upload failed', !ok);
+    resumePolling(ok ? 6000 : 0);
+  };
+  xhr.onerror = () => {
+    toast('Upload failed', true);
+    resumePolling(0);
+  };
+  xhr.onabort = () => {
+    toast('Upload aborted', true);
+    resumePolling(0);
   };
   xhr.open('POST', '/api/ota/upload');
   xhr.send(form);
@@ -296,4 +388,4 @@ $('cfgBrightness').oninput = () => ($('cfgBrightnessVal').textContent = $('cfgBr
 
 loadConfig();
 fetchStatus();
-setInterval(fetchStatus, 2000);
+startStatusPolling();

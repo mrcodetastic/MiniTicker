@@ -1,7 +1,12 @@
 #pragma once
 
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef ARDUINO
 #include <Arduino.h>
 #include <ArduinoJson.h>
+#endif
 
 struct WifiConfig {
   char hostname[32];
@@ -76,10 +81,12 @@ struct AppConfig {
   DisplayConfig display;
   CountdownConfig countdown;
 
-  bool load();
-  bool save() const;
   void resetDefaults();
 
+#ifdef ARDUINO
+  bool load();
+  bool save() const;
   void toJson(JsonObject& out) const;
   void fromJson(JsonObjectConst in);
+#endif
 };

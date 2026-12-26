@@ -86,7 +86,7 @@ void PomodoroService::toJson(JsonObject& out) const {
   else if (state_ == PomodoroState::Break) s = "break";
   else if (state_ == PomodoroState::Paused) s = "paused";
 
-  out["state"] = s;
-  out["remainingSec"] = remainingSec();
-  out["progress"] = progressFraction();
+  out[F("state")] = s;
+  out[F("remainingSec")] = remainingSec();
+  out[F("progress")] = progressFraction();
 }

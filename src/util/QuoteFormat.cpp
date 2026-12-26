@@ -1,4 +1,5 @@
 #include "QuoteFormat.hpp"
+#include "StrUtil.hpp"
 
 #include <math.h>
 #include <stdio.h>
@@ -39,17 +40,10 @@ void insertThousandsCommas(char* buf, size_t capacity) {
   } else {
     tmp[w] = '\0';
   }
-  strncpy(buf, tmp, capacity - 1);
-  buf[capacity - 1] = '\0';
+  copyStr(buf, capacity, tmp);
 }
 
 }  // namespace
-
-const char* quoteSign(float value) {
-  if (value > 0.000001f) return "+";
-  if (value < -0.000001f) return "-";
-  return "";
-}
 
 void formatQuotePrice(char* out, size_t capacity, float price, int8_t decimals, bool thousands) {
   if (!out || capacity == 0) return;
@@ -63,10 +57,4 @@ void formatQuotePrice(char* out, size_t capacity, float price, int8_t decimals, 
 void formatQuotePercent(char* out, size_t capacity, float percent) {
   if (!out || capacity == 0) return;
   snprintf(out, capacity, "%s%.2f%%", percent > 0.005f ? "+" : "", static_cast<double>(percent));
-}
-
-void formatQuoteChange(char* out, size_t capacity, float change, float price, int8_t decimals) {
-  if (!out || capacity == 0) return;
-  int8_t dec = decimals < 0 ? autoDecimals(price) : decimals;
-  snprintf(out, capacity, "%s%.*f", change > 0.000001f ? "+" : "", dec, static_cast<double>(change));
 }

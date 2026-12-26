@@ -3,30 +3,23 @@
 #include <ArduinoJson.h>
 #include <LittleFS.h>
 
+#include "util/Log.hpp"
+
+namespace {
+
+const char kMimeJson[] PROGMEM = "application/json";
+const char kMimeText[] PROGMEM = "text/plain";
+const char kRespOkTrue[] PROGMEM = "{\"ok\":true}";
+const char kRespOkFalse[] PROGMEM = "{\"ok\":false}";
+
+}  // namespace
+
 WebServerService::WebServerService()
     : server_(80),
-      config_(nullptr),
-      network_(nullptr),
-      data_(nullptr),
-      brightness_(nullptr),
-      pomodoro_(nullptr),
-      ota_(nullptr),
-      display_(nullptr) {}
+      ctx_(nullptr) {}
 
-void WebServerService::begin(AppConfig& config,
-                             NetworkService& network,
-                             ProxyDataService& data,
-                             BrightnessService& brightness,
-                             PomodoroService& pomodoro,
-                             OtaService& ota,
-                             DisplayService& display) {
-  config_ = &config;
-  network_ = &network;
-  data_ = &data;
-  brightness_ = &brightness;
-  pomodoro_ = &pomodoro;
-  ota_ = &ota;
-  display_ = &display;
+void WebServerService::begin(AppContext& ctx) {
+  ctx_ = &ctx;
 
   server_.collectHeaders("Content-Length");
 
@@ -39,203 +32,203 @@ void WebServerService::loop() {
 }
 
 void WebServerService::registerRoutes() {
-  server_.on("/", HTTP_GET, [this]() {
-    if (!serveStaticFile("/www/index.html", "text/html")) {
-      server_.send(200, "text/plain", "MiniTicker UI missing. Upload LittleFS.");
-    }
-  });
-  server_.on("/style.css", HTTP_GET, [this]() {
-    serveStaticFile("/www/style.css", "text/css");
-  });
-  server_.on("/app.js", HTTP_GET, [this]() {
-    serveStaticFile("/www/app.js", "application/javascript");
-  });
-
-  server_.on("/api/status", HTTP_GET, [this]() { handleStatus(); });
-  server_.on("/api/config", HTTP_GET, [this]() { handleGetConfig(); });
-  server_.on("/api/config", HTTP_POST, [this]() { handlePostConfig(); });
-  server_.on("/api/wifi/scan", HTTP_GET, [this]() { handleWifiScan(); });
-  server_.on("/api/wifi/save", HTTP_POST, [this]() { handleWifiSave(); });
-  server_.on("/api/pomodoro", HTTP_POST, [this]() { handlePomodoro(); });
-  server_.on("/api/refresh", HTTP_POST, [this]() { handleRefresh(); });
-  server_.on("/api/reboot", HTTP_POST, [this]() { handleReboot(); });
-  server_.on("/api/factory-reset", HTTP_POST, [this]() { handleFactoryReset(); });
+  // Register API routes before serveStatic("/") so /api/* always matches first.
+  server_.on(F("/api/status"), HTTP_GET, [this]() { handleStatus(); });
+  server_.on(F("/api/config"), HTTP_GET, [this]() { handleGetConfig(); });
+  server_.on(F("/api/config"), HTTP_POST, [this]() { handlePostConfig(); });
+  server_.on(F("/api/wifi/scan"), HTTP_GET, [this]() { handleWifiScan(); });
+  server_.on(F("/api/wifi/save"), HTTP_POST, [this]() { handleWifiSave(); });
+  server_.on(F("/api/pomodoro"), HTTP_POST, [this]() { handlePomodoro(); });
+  server_.on(F("/api/refresh"), HTTP_POST, [this]() { handleRefresh(); });
+  server_.on(F("/api/reboot"), HTTP_POST, [this]() { handleReboot(); });
+  server_.on(F("/api/factory-reset"), HTTP_POST, [this]() { handleFactoryReset(); });
 
   server_.on(
-      "/api/ota/upload", HTTP_POST,
-      [this]() { ota_->handleUploadComplete(server_); },
-      [this]() { ota_->handleUploadChunk(server_); });
+      F("/api/ota/upload"), HTTP_POST,
+      [this]() { ctx_->ota.handleUploadComplete(server_); },
+      [this]() { ctx_->ota.handleUploadChunk(server_); });
+
+  // Built-in static handler adds Cache-Control and transparently serves .gz assets.
+  server_.serveStatic("/", LittleFS, "/www/", "max-age=86400");
 
   server_.onNotFound([this]() { handleNotFound(); });
 }
 
-bool WebServerService::serveStaticFile(const char* path, const char* contentType) {
-  if (!LittleFS.exists(path)) {
-    return false;
-  }
-  File f = LittleFS.open(path, "r");
-  if (!f) {
-    return false;
-  }
-  server_.streamFile(f, contentType);
-  f.close();
-  return true;
-}
-
 void WebServerService::handleStatus() {
-  DynamicJsonDocument doc(1024);
-  doc["fwVersion"] = MINITICKER_FW_VERSION;
-  doc["apMode"] = network_->isApMode();
-  doc["connected"] = network_->isConnected();
-  doc["ip"] = network_->ip();
-  doc["rssi"] = network_->rssi();
-  doc["freeHeap"] = ESP.getFreeHeap();
-  doc["uptimeSec"] = millis() / 1000UL;
-  doc["currentText"] = display_->currentText();
-  doc["ldr"] = brightness_->ldrAverage();
-  doc["brightness"] = brightness_->targetBrightness();
-  doc["quietHours"] = brightness_->isQuietHours();
-  doc["darkOff"] = brightness_->isDarkOff();
+  StaticJsonDocument<768> doc;
+  char ipBuf[16];
+  ctx_->network.formatIp(ipBuf, sizeof(ipBuf));
 
-  JsonObject pomo = doc.createNestedObject("pomodoro");
-  pomodoro_->toJson(pomo);
+  doc[F("fwVersion")] = F(MINITICKER_FW_VERSION);
+  doc[F("apMode")] = ctx_->network.isApMode();
+  doc[F("connected")] = ctx_->network.isConnected();
+  doc[F("ip")] = static_cast<const char*>(ipBuf);
+  doc[F("rssi")] = ctx_->network.rssi();
+  doc[F("freeHeap")] = ESP.getFreeHeap();
+  doc[F("uptimeSec")] = millis() / 1000UL;
+  doc[F("currentText")] = ctx_->display.currentText();
+  doc[F("ldr")] = ctx_->brightness.ldrAverage();
+  doc[F("brightness")] = ctx_->brightness.targetBrightness();
+  doc[F("quietHours")] = ctx_->brightness.isQuietHours();
+  doc[F("darkOff")] = ctx_->brightness.isDarkOff();
 
-  JsonObject otaObj = doc.createNestedObject("ota");
-  ota_->toJson(otaObj);
+  JsonObject pomo = doc.createNestedObject(F("pomodoro"));
+  ctx_->pomodoro.toJson(pomo);
 
-  JsonObject dataObj = doc.createNestedObject("data");
-  data_->toJson(dataObj);
+  JsonObject otaObj = doc.createNestedObject(F("ota"));
+  ctx_->ota.toJson(otaObj);
 
-  String out;
-  serializeJson(doc, out);
-  server_.send(200, "application/json", out);
+  JsonObject dataObj = doc.createNestedObject(F("data"));
+  ctx_->data.toJson(dataObj);
+
+  char out[512];
+  size_t len = serializeJson(doc, out, sizeof(out));
+  server_.send_P(200, kMimeJson, out, len);
 }
 
 void WebServerService::handleGetConfig() {
   DynamicJsonDocument doc(2560);
   JsonObject root = doc.to<JsonObject>();
-  config_->toJson(root);
-  root["wifi"]["ssid"] = network_->savedSsid();
+  ctx_->config.toJson(root);
+
+  char ssidBuf[33];
+  if (ctx_->network.getSavedSsid(ssidBuf, sizeof(ssidBuf))) {
+    root[F("wifi")][F("ssid")] = static_cast<const char*>(ssidBuf);
+  } else {
+    root[F("wifi")][F("ssid")] = "";
+  }
 
   String out;
+  out.reserve(1024);
   serializeJson(doc, out);
-  server_.send(200, "application/json", out);
+  server_.send(200, FPSTR(kMimeJson), out);
 }
 
 void WebServerService::handlePostConfig() {
-  if (!server_.hasArg("plain")) {
-    server_.send(400, "application/json", "{\"ok\":false,\"error\":\"missing body\"}");
+  if (!server_.hasArg(F("plain"))) {
+    server_.send_P(400, kMimeJson, PSTR("{\"ok\":false,\"error\":\"missing body\"}"));
     return;
   }
   DynamicJsonDocument doc(2560);
-  DeserializationError err = deserializeJson(doc, server_.arg("plain"));
+  DeserializationError err = deserializeJson(doc, server_.arg(F("plain")));
   if (err) {
-    server_.send(400, "application/json", "{\"ok\":false,\"error\":\"invalid json\"}");
+    server_.send_P(400, kMimeJson, PSTR("{\"ok\":false,\"error\":\"invalid json\"}"));
     return;
   }
 
-  config_->fromJson(doc.as<JsonObjectConst>());
-  bool saved = config_->save();
+  ctx_->config.fromJson(doc.as<JsonObjectConst>());
+  bool saved = ctx_->config.save();
+  ctx_->notifyConfigChanged();
 
-  display_->applyConfig(config_->display);
-  brightness_->applyConfig(config_->display);
-  data_->applyConfig(config_->proxy);
-
-  server_.send(200, "application/json", saved ? "{\"ok\":true}" : "{\"ok\":false}");
+  server_.send_P(200, kMimeJson, saved ? kRespOkTrue : kRespOkFalse);
 }
 
 void WebServerService::handleWifiScan() {
   DynamicJsonDocument doc(1536);
   JsonArray arr = doc.to<JsonArray>();
-  network_->scanNetworksJson(arr);
+  WifiScanState state = ctx_->network.pollScanNetworksJson(arr);
+  if (state == WifiScanState::Scanning) {
+    server_.send_P(202, kMimeJson, PSTR("{\"scanning\":true}"));
+    return;
+  }
+  if (state == WifiScanState::Failed) {
+    server_.send_P(500, kMimeJson, PSTR("{\"ok\":false,\"error\":\"scan failed\"}"));
+    return;
+  }
 
   String out;
+  out.reserve(768);
   serializeJson(doc, out);
-  server_.send(200, "application/json", out);
+  server_.send(200, FPSTR(kMimeJson), out);
 }
 
 void WebServerService::handleWifiSave() {
-  if (!server_.hasArg("plain")) {
-    server_.send(400, "application/json", "{\"ok\":false}");
+  if (!server_.hasArg(F("plain"))) {
+    server_.send_P(400, kMimeJson, kRespOkFalse);
     return;
   }
   StaticJsonDocument<384> doc;
-  if (deserializeJson(doc, server_.arg("plain"))) {
-    server_.send(400, "application/json", "{\"ok\":false}");
+  if (deserializeJson(doc, server_.arg(F("plain")))) {
+    server_.send_P(400, kMimeJson, kRespOkFalse);
     return;
   }
 
-  const char* ssid = doc["ssid"] | "";
-  const char* password = doc["password"] | "";
+  const char* ssid = doc[F("ssid")] | "";
+  const char* password = doc[F("password")] | "";
   if (*ssid == '\0') {
-    server_.send(400, "application/json", "{\"ok\":false,\"error\":\"ssid required\"}");
+    server_.send_P(400, kMimeJson, PSTR("{\"ok\":false,\"error\":\"ssid required\"}"));
     return;
   }
 
-  Serial.printf("[web] saving Wi-Fi ssid='%s' to flash\n", ssid);
-  if (!network_->saveCredentials(ssid, password)) {
-    server_.send(500, "application/json", "{\"ok\":false,\"error\":\"save failed\"}");
+  LOGF("[web] saving Wi-Fi ssid='%s' to flash\n", ssid);
+  if (!ctx_->network.saveCredentials(ssid, password)) {
+    server_.send_P(500, kMimeJson, PSTR("{\"ok\":false,\"error\":\"save failed\"}"));
     return;
   }
 
-  server_.send(200, "application/json", "{\"ok\":true,\"rebooting\":true}");
+  server_.send_P(200, kMimeJson, PSTR("{\"ok\":true,\"rebooting\":true}"));
   delay(400);
   ESP.restart();
 }
 
 void WebServerService::handlePomodoro() {
   StaticJsonDocument<256> doc;
-  if (server_.hasArg("plain")) {
-    deserializeJson(doc, server_.arg("plain"));
+  if (server_.hasArg(F("plain"))) {
+    deserializeJson(doc, server_.arg(F("plain")));
   }
-  const char* action = doc["action"] | "start";
-  uint16_t workMin = doc["workMin"] | 25;
-  uint16_t breakMin = doc["breakMin"] | 5;
+  const char* action = doc[F("action")] | "start";
+  uint16_t workMin = doc[F("workMin")] | 25;
+  uint16_t breakMin = doc[F("breakMin")] | 5;
 
-  if (strcmp(action, "start") == 0) {
-    pomodoro_->start(workMin, breakMin);
-  } else if (strcmp(action, "pause") == 0) {
-    pomodoro_->pause();
-  } else if (strcmp(action, "resume") == 0) {
-    pomodoro_->resume();
-  } else if (strcmp(action, "reset") == 0) {
-    pomodoro_->reset();
+  if (strcmp_P(action, PSTR("start")) == 0) {
+    ctx_->pomodoro.start(workMin, breakMin);
+  } else if (strcmp_P(action, PSTR("pause")) == 0) {
+    ctx_->pomodoro.pause();
+  } else if (strcmp_P(action, PSTR("resume")) == 0) {
+    ctx_->pomodoro.resume();
+  } else if (strcmp_P(action, PSTR("reset")) == 0) {
+    ctx_->pomodoro.reset();
   }
 
-  StaticJsonDocument<192> resp;
-  resp["ok"] = true;
-  JsonObject p = resp.createNestedObject("pomodoro");
-  pomodoro_->toJson(p);
-  String out;
-  serializeJson(resp, out);
-  server_.send(200, "application/json", out);
+  StaticJsonDocument<256> resp;
+  resp[F("ok")] = true;
+  JsonObject p = resp.createNestedObject(F("pomodoro"));
+  ctx_->pomodoro.toJson(p);
+
+  char out[192];
+  size_t len = serializeJson(resp, out, sizeof(out));
+  server_.send_P(200, kMimeJson, out, len);
 }
 
 void WebServerService::handleRefresh() {
-  data_->requestRefresh();
-  server_.send(200, "application/json", "{\"ok\":true}");
+  ctx_->data.requestRefresh();
+  server_.send_P(200, kMimeJson, kRespOkTrue);
 }
 
 void WebServerService::handleReboot() {
-  server_.send(200, "application/json", "{\"ok\":true}");
+  server_.send_P(200, kMimeJson, kRespOkTrue);
   delay(300);
   ESP.restart();
 }
 
 void WebServerService::handleFactoryReset() {
-  config_->resetDefaults();
-  config_->save();
-  network_->clearCredentials();
-  server_.send(200, "application/json", "{\"ok\":true}");
+  ctx_->config.resetDefaults();
+  ctx_->config.save();
+  ctx_->network.clearCredentials();
+  server_.send_P(200, kMimeJson, kRespOkTrue);
   delay(300);
   ESP.restart();
 }
 
 void WebServerService::handleNotFound() {
-  if (network_->isApMode()) {
-    server_.sendHeader("Location", "http://192.168.4.1/", true);
-    server_.send(302, "text/plain", "");
+  if (server_.uri() == F("/")) {
+    server_.send_P(200, kMimeText, PSTR("MiniTicker UI missing. Upload LittleFS."));
     return;
   }
-  server_.send(404, "text/plain", "Not found");
+  if (ctx_->network.isApMode()) {
+    server_.sendHeader(F("Location"), F("http://192.168.4.1/"), true);
+    server_.send_P(302, kMimeText, PSTR(""));
+    return;
+  }
+  server_.send_P(404, kMimeText, PSTR("Not found"));
 }

@@ -4,28 +4,7 @@
 #include <ArduinoJson.h>
 
 #include "config/AppConfig.hpp"
-
-struct QuoteItem {
-  bool valid;
-  bool isCrypto;
-  float price;
-  float change;
-  float pct;
-  char symbol[12];
-};
-
-struct NewsItem {
-  char source[24];
-  char title[140];
-};
-
-struct WeatherData {
-  bool valid;
-  float temp;
-  float humidity;
-  char name[28];
-  char summary[24];
-};
+#include "data/TickerData.hpp"
 
 class ProxyDataService {
  public:
@@ -36,7 +15,7 @@ class ProxyDataService {
   ProxyDataService();
 
   void begin(const ProxyConfig& config);
-  void applyConfig(const ProxyConfig& config);
+  void onConfigChanged();
   void loop(uint32_t nowMs, bool wifiConnected, bool canFetch);
 
   void requestRefresh();
@@ -48,35 +27,33 @@ class ProxyDataService {
   const NewsItem& news(uint8_t idx) const { return news_[idx]; }
 
   const WeatherData& weather() const { return weather_; }
-  const char* weatherUnits() const { return config_.weatherUnits; }
+  const char* weatherUnits() const { return config_ ? config_->weatherUnits : "metric"; }
 
   bool hasValidTime() const;
   uint32_t currentUtcEpoch() const;
 
   // Multi-clock helpers (0..3); index 0 is primary clock (used for Quiet Hours)
   bool isClockReady(uint8_t idx) const;
-  uint8_t clockHour(uint8_t idx) const;
-  uint8_t clockMinute(uint8_t idx) const;
+  bool getClockHm(uint8_t idx, uint8_t& hour, uint8_t& minute) const;
   const char* clockName(uint8_t idx) const;
 
-  uint8_t currentHour() const { return clockHour(0); }
-  uint8_t currentMinute() const { return clockMinute(0); }
+  uint8_t currentHour() const;
+  SlideDataView snapshot() const;
 
   const char* lastError() const { return lastError_; }
   uint32_t lastFetchMs() const { return lastFetchMs_; }
   void toJson(JsonObject& out) const;
 
  private:
-  bool fetchJson(const String& url, DynamicJsonDocument& doc, const JsonDocument* filter = nullptr);
+  bool fetchJson(const char* url, DynamicJsonDocument& doc, const JsonDocument* filter = nullptr);
   bool fetchQuotes();
   bool fetchNews();
   bool fetchWeather();
   bool fetchClock(uint8_t idx);
 
-  String buildUrl(const char* action) const;
-  static String urlEncode(const char* str);
+  size_t buildBaseActionUrl(char* out, size_t cap, const char* action) const;
 
-  ProxyConfig config_;
+  const ProxyConfig* config_;
   QuoteItem quotes_[kMaxQuotes];
   uint8_t quoteCount_;
   NewsItem news_[kMaxNews];

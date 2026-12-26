@@ -3,8 +3,11 @@
 #include <ESP8266HTTPClient.h>
 #include <WiFiClient.h>
 #include <WiFiClientSecure.h>
+#include <cstdio>
 #include <cstring>
-#include <ctime>
+
+#include "util/Log.hpp"
+#include "util/StrUtil.hpp"
 
 namespace {
 
@@ -13,21 +16,13 @@ constexpr uint32_t kNewsIntervalMs = 30UL * 60UL * 1000UL;
 constexpr uint32_t kWeatherIntervalMs = 30UL * 60UL * 1000UL;
 constexpr uint32_t kTimeIntervalMs = 60UL * 60UL * 1000UL;
 constexpr uint32_t kRetryDelayMs = 60UL * 1000UL;
-
-void copyStr(char* dst, size_t cap, const char* src) {
-  if (!dst || cap == 0) return;
-  if (!src) {
-    dst[0] = '\0';
-    return;
-  }
-  strncpy(dst, src, cap - 1);
-  dst[cap - 1] = '\0';
-}
+constexpr size_t kUrlBufCap = 320;
 
 }  // namespace
 
 ProxyDataService::ProxyDataService()
-    : quoteCount_(0),
+    : config_(nullptr),
+      quoteCount_(0),
       newsCount_(0),
       syncedUtcEpoch_(0),
       syncedAtMs_(0),
@@ -45,12 +40,11 @@ ProxyDataService::ProxyDataService()
 }
 
 void ProxyDataService::begin(const ProxyConfig& config) {
-  config_ = config;
+  config_ = &config;
   requestRefresh();
 }
 
-void ProxyDataService::applyConfig(const ProxyConfig& config) {
-  config_ = config;
+void ProxyDataService::onConfigChanged() {
   memset(clockValid_, 0, sizeof(clockValid_));
   requestRefresh();
 }
@@ -66,14 +60,14 @@ void ProxyDataService::requestRefresh() {
 }
 
 void ProxyDataService::loop(uint32_t nowMs, bool wifiConnected, bool canFetch) {
-  if (!wifiConnected || !canFetch || config_.baseUrl[0] == '\0') {
+  if (!config_ || !wifiConnected || !canFetch || config_->baseUrl[0] == '\0') {
     return;
   }
 
   // Fetch at most one endpoint per idle gap so animations never stutter.
   for (uint8_t i = 0; i < kMaxClocks; ++i) {
-    bool needed = (i == 0) || config_.clocks[i].enabled;
-    if (needed && config_.clocks[i].timezone[0] != '\0' &&
+    bool needed = (i == 0) || config_->clocks[i].enabled;
+    if (needed && config_->clocks[i].timezone[0] != '\0' &&
         static_cast<int32_t>(nowMs - nextClockMs_[i]) >= 0) {
       bool ok = fetchClock(i);
       nextClockMs_[i] = nowMs + (ok ? kTimeIntervalMs : kRetryDelayMs);
@@ -100,41 +94,28 @@ void ProxyDataService::loop(uint32_t nowMs, bool wifiConnected, bool canFetch) {
   }
 }
 
-String ProxyDataService::urlEncode(const char* str) {
-  String out;
-  if (!str) return out;
-  for (const char* p = str; *p; ++p) {
-    char c = *p;
-    if (isalnum(static_cast<unsigned char>(c)) || c == '-' || c == '_' || c == '.' || c == '~' || c == ',') {
-      out += c;
-    } else {
-      char buf[4];
-      snprintf(buf, sizeof(buf), "%%%02X", static_cast<unsigned char>(c));
-      out += buf;
-    }
-  }
-  return out;
+size_t ProxyDataService::buildBaseActionUrl(char* out, size_t cap, const char* action) const {
+  if (!out || cap == 0 || !config_) return 0;
+  size_t len = 0;
+  out[0] = '\0';
+  appendStr(out, cap, len, config_->baseUrl);
+  appendStr(out, cap, len, strchr(config_->baseUrl, '?') ? "&action=" : "?action=");
+  appendStr(out, cap, len, action);
+  return len;
 }
 
-String ProxyDataService::buildUrl(const char* action) const {
-  String url = config_.baseUrl;
-  url += (url.indexOf('?') >= 0) ? "&action=" : "?action=";
-  url += action;
-  return url;
-}
-
-bool ProxyDataService::fetchJson(const String& url, DynamicJsonDocument& doc, const JsonDocument* filter) {
+bool ProxyDataService::fetchJson(const char* url, DynamicJsonDocument& doc, const JsonDocument* filter) {
   HTTPClient http;
   http.useHTTP10(true);
   http.setTimeout(3500);
   http.setFollowRedirects(HTTPC_DISABLE_FOLLOW_REDIRECTS);
 
-  Serial.printf("[proxy] GET %s (heap=%u)\n", url.c_str(), static_cast<unsigned>(ESP.getFreeHeap()));
+  LOGF("[proxy] GET %s (heap=%u)\n", url, static_cast<unsigned>(ESP.getFreeHeap()));
   yield();
 
   auto executeRequest = [&](WiFiClient& client) -> bool {
     if (!http.begin(client, url)) {
-      Serial.println(F("[proxy] http.begin failed"));
+      LOGLN("[proxy] http.begin failed");
       copyStr(lastError_, sizeof(lastError_), "http begin failed");
       return false;
     }
@@ -144,15 +125,15 @@ bool ProxyDataService::fetchJson(const String& url, DynamicJsonDocument& doc, co
 
     if (code == HTTP_CODE_MOVED_PERMANENTLY || code == HTTP_CODE_FOUND ||
         code == HTTP_CODE_TEMPORARY_REDIRECT || code == HTTP_CODE_PERMANENT_REDIRECT) {
-      Serial.printf("[proxy] redirect %d -> %s\n", code, http.getLocation().c_str());
+      LOGF("[proxy] redirect %d -> %s\n", code, http.getLocation().c_str());
       copyStr(lastError_, sizeof(lastError_), "redirect");
       http.end();
       return false;
     }
 
     if (code != HTTP_CODE_OK) {
-      Serial.printf("[proxy] HTTP %d\n", code);
-      snprintf(lastError_, sizeof(lastError_), "HTTP %d", code);
+      LOGF("[proxy] HTTP %d\n", code);
+      snprintf_P(lastError_, sizeof(lastError_), PSTR("HTTP %d"), code);
       http.end();
       return false;
     }
@@ -164,26 +145,28 @@ bool ProxyDataService::fetchJson(const String& url, DynamicJsonDocument& doc, co
     yield();
 
     if (err) {
-      Serial.printf("[proxy] JSON err: %s\n", err.c_str());
-      snprintf(lastError_, sizeof(lastError_), "JSON: %s", err.c_str());
+      LOGF("[proxy] JSON err: %s\n", err.c_str());
+      snprintf_P(lastError_, sizeof(lastError_), PSTR("JSON: %s"), err.c_str());
       return false;
     }
 
-    if (!(doc["ok"] | false)) {
-      copyStr(lastError_, sizeof(lastError_), doc["error"] | "proxy error");
-      Serial.printf("[proxy] API error: %s\n", lastError_);
+    if (!(doc[F("ok")] | false)) {
+      copyStr(lastError_, sizeof(lastError_), doc[F("error")] | "proxy error");
+      LOGF("[proxy] API error: %s\n", lastError_);
       return false;
     }
 
-    Serial.printf("[proxy] ok (heap=%u)\n", static_cast<unsigned>(ESP.getFreeHeap()));
+    LOGF("[proxy] ok (heap=%u)\n", static_cast<unsigned>(ESP.getFreeHeap()));
     lastError_[0] = '\0';
     lastFetchMs_ = millis();
     return true;
   };
 
-  if (url.startsWith("https://")) {
+  if (strncmp_P(url, PSTR("https://"), 8) == 0) {
     WiFiClientSecure secureClient;
     secureClient.setInsecure();
+    // Shrink BearSSL RX/TX buffers from default ~32 KB to ~4.5 KB for ESP8266 heap safety.
+    secureClient.setBufferSizes(4096, 512);
     return executeRequest(secureClient);
   }
   WiFiClient plainClient;
@@ -191,136 +174,146 @@ bool ProxyDataService::fetchJson(const String& url, DynamicJsonDocument& doc, co
 }
 
 bool ProxyDataService::fetchQuotes() {
-  if (config_.cryptoSymbols[0] == '\0' && config_.stockSymbols[0] == '\0') {
+  if (!config_) return false;
+  if (config_->cryptoSymbols[0] == '\0' && config_->stockSymbols[0] == '\0') {
     quoteCount_ = 0;
     return true;
   }
 
-  String url = buildUrl("quotes");
-  url += "&currency=" + urlEncode(config_.currency);
-  if (config_.cryptoSymbols[0] != '\0') {
-    url += "&crypto=" + urlEncode(config_.cryptoSymbols);
+  char url[kUrlBufCap];
+  size_t len = buildBaseActionUrl(url, sizeof(url), "quotes");
+  appendStr(url, sizeof(url), len, "&currency=");
+  appendUrlEncoded(url, sizeof(url), len, config_->currency);
+  if (config_->cryptoSymbols[0] != '\0') {
+    appendStr(url, sizeof(url), len, "&crypto=");
+    appendUrlEncoded(url, sizeof(url), len, config_->cryptoSymbols);
   }
-  if (config_.stockSymbols[0] != '\0') {
-    url += "&stock=" + urlEncode(config_.stockSymbols);
+  if (config_->stockSymbols[0] != '\0') {
+    appendStr(url, sizeof(url), len, "&stock=");
+    appendUrlEncoded(url, sizeof(url), len, config_->stockSymbols);
   }
 
   StaticJsonDocument<256> filter;
-  filter["ok"] = true;
-  filter["error"] = true;
-  JsonObject qf = filter["data"].createNestedObject();
-  qf["type"] = true;
-  qf["symbol"] = true;
-  qf["price"] = true;
-  qf["change"] = true;
-  qf["pct"] = true;
+  filter[F("ok")] = true;
+  filter[F("error")] = true;
+  JsonObject qf = filter[F("data")].createNestedObject();
+  qf[F("symbol")] = true;
+  qf[F("price")] = true;
+  qf[F("pct")] = true;
 
   DynamicJsonDocument doc(2048);
   if (!fetchJson(url, doc, &filter)) {
     return false;
   }
 
-  JsonArrayConst arr = doc["data"].as<JsonArrayConst>();
+  JsonArrayConst arr = doc[F("data")].as<JsonArrayConst>();
   uint8_t count = 0;
   for (JsonObjectConst obj : arr) {
     if (count >= kMaxQuotes) break;
     QuoteItem& q = quotes_[count++];
-    q.valid = true;
-    q.isCrypto = (strcmp(obj["type"] | "crypto", "crypto") == 0);
-    q.price = obj["price"] | 0.0f;
-    q.change = obj["change"] | 0.0f;
-    q.pct = obj["pct"] | 0.0f;
-    copyStr(q.symbol, sizeof(q.symbol), obj["symbol"] | "");
+    q.price = obj[F("price")] | 0.0f;
+    q.pct = obj[F("pct")] | 0.0f;
+    copyStr(q.symbol, sizeof(q.symbol), obj[F("symbol")] | "");
   }
   quoteCount_ = count;
   return true;
 }
 
 bool ProxyDataService::fetchNews() {
-  String url = buildUrl("news");
-  url += "&feed=" + urlEncode(config_.newsFeeds);
-  url += "&limit=" + String(config_.newsLimit);
+  if (!config_) return false;
+  char url[kUrlBufCap];
+  size_t len = buildBaseActionUrl(url, sizeof(url), "news");
+  appendStr(url, sizeof(url), len, "&feed=");
+  appendUrlEncoded(url, sizeof(url), len, config_->newsFeeds);
+  char limBuf[16];
+  snprintf_P(limBuf, sizeof(limBuf), PSTR("&limit=%u"), static_cast<unsigned>(config_->newsLimit));
+  appendStr(url, sizeof(url), len, limBuf);
 
   StaticJsonDocument<256> filter;
-  filter["ok"] = true;
-  filter["error"] = true;
-  JsonObject nf = filter["data"].createNestedObject();
-  nf["source"] = true;
-  nf["title"] = true;
+  filter[F("ok")] = true;
+  filter[F("error")] = true;
+  JsonObject nf = filter[F("data")].createNestedObject();
+  nf[F("source")] = true;
+  nf[F("title")] = true;
 
   DynamicJsonDocument doc(2048);
   if (!fetchJson(url, doc, &filter)) {
     return false;
   }
 
-  JsonArrayConst arr = doc["data"].as<JsonArrayConst>();
+  JsonArrayConst arr = doc[F("data")].as<JsonArrayConst>();
   uint8_t count = 0;
   for (JsonObjectConst obj : arr) {
     if (count >= kMaxNews) break;
     NewsItem& item = news_[count++];
-    copyStr(item.source, sizeof(item.source), obj["source"] | "News");
-    copyStr(item.title, sizeof(item.title), obj["title"] | "");
+    copyStr(item.source, sizeof(item.source), obj[F("source")] | "News");
+    copyStr(item.title, sizeof(item.title), obj[F("title")] | "");
   }
   newsCount_ = count;
   return true;
 }
 
 bool ProxyDataService::fetchWeather() {
-  String url = buildUrl("weather");
-  if (config_.weatherCityId[0] != '\0') {
-    url += "&city_id=" + urlEncode(config_.weatherCityId);
-  } else if (config_.weatherCityName[0] != '\0') {
-    url += "&city_name=" + urlEncode(config_.weatherCityName);
+  if (!config_) return false;
+  char url[kUrlBufCap];
+  size_t len = buildBaseActionUrl(url, sizeof(url), "weather");
+  if (config_->weatherCityId[0] != '\0') {
+    appendStr(url, sizeof(url), len, "&city_id=");
+    appendUrlEncoded(url, sizeof(url), len, config_->weatherCityId);
+  } else if (config_->weatherCityName[0] != '\0') {
+    appendStr(url, sizeof(url), len, "&city_name=");
+    appendUrlEncoded(url, sizeof(url), len, config_->weatherCityName);
   }
-  url += "&units=" + urlEncode(config_.weatherUnits);
+  appendStr(url, sizeof(url), len, "&units=");
+  appendUrlEncoded(url, sizeof(url), len, config_->weatherUnits);
 
   StaticJsonDocument<256> filter;
-  filter["ok"] = true;
-  filter["error"] = true;
-  JsonObject wf = filter["data"].createNestedObject();
-  wf["name"] = true;
-  wf["temp"] = true;
-  wf["humidity"] = true;
-  wf["summary"] = true;
+  filter[F("ok")] = true;
+  filter[F("error")] = true;
+  JsonObject wf = filter[F("data")].createNestedObject();
+  wf[F("name")] = true;
+  wf[F("temp")] = true;
+  wf[F("summary")] = true;
 
   DynamicJsonDocument doc(768);
   if (!fetchJson(url, doc, &filter)) {
     return false;
   }
 
-  JsonArrayConst arr = doc["data"].as<JsonArrayConst>();
+  JsonArrayConst arr = doc[F("data")].as<JsonArrayConst>();
   if (arr.size() == 0) {
     return false;
   }
   JsonObjectConst w = arr[0];
   weather_.valid = true;
-  weather_.temp = w["temp"] | 0.0f;
-  weather_.humidity = w["humidity"] | 0.0f;
-  copyStr(weather_.name, sizeof(weather_.name), w["name"] | "");
-  copyStr(weather_.summary, sizeof(weather_.summary), w["summary"] | "");
+  weather_.temp = w[F("temp")] | 0.0f;
+  copyStr(weather_.name, sizeof(weather_.name), w[F("name")] | "");
+  copyStr(weather_.summary, sizeof(weather_.summary), w[F("summary")] | "");
   return true;
 }
 
 bool ProxyDataService::fetchClock(uint8_t idx) {
-  if (idx >= kMaxClocks) return false;
-  String url = buildUrl("time");
-  url += "&timezone=" + urlEncode(config_.clocks[idx].timezone);
+  if (!config_ || idx >= kMaxClocks) return false;
+  char url[kUrlBufCap];
+  size_t len = buildBaseActionUrl(url, sizeof(url), "time");
+  appendStr(url, sizeof(url), len, "&timezone=");
+  appendUrlEncoded(url, sizeof(url), len, config_->clocks[idx].timezone);
 
   StaticJsonDocument<256> filter;
-  filter["ok"] = true;
-  filter["error"] = true;
-  JsonObject tf = filter.createNestedObject("data");
-  tf["timestamp"] = true;
-  tf["timestamp_offset"] = true;
+  filter[F("ok")] = true;
+  filter[F("error")] = true;
+  JsonObject tf = filter.createNestedObject(F("data"));
+  tf[F("timestamp")] = true;
+  tf[F("timestamp_offset")] = true;
 
   DynamicJsonDocument doc(512);
   if (!fetchJson(url, doc, &filter)) {
     return false;
   }
 
-  JsonObjectConst data = doc["data"];
-  uint32_t ts = data["timestamp"] | 0u;
-  int32_t offset = data["timestamp_offset"] | 0;
+  JsonObjectConst data = doc[F("data")];
+  uint32_t ts = data[F("timestamp")] | 0u;
+  int32_t offset = data[F("timestamp_offset")] | 0;
   if (ts > 1700000000u) {
     syncedUtcEpoch_ = ts;
     syncedAtMs_ = millis();
@@ -342,35 +335,65 @@ uint32_t ProxyDataService::currentUtcEpoch() const {
 }
 
 bool ProxyDataService::isClockReady(uint8_t idx) const {
-  if (idx >= kMaxClocks || !hasValidTime()) return false;
-  return config_.clocks[idx].enabled && clockValid_[idx];
+  if (!config_ || idx >= kMaxClocks || !hasValidTime()) return false;
+  return config_->clocks[idx].enabled && clockValid_[idx];
 }
 
-uint8_t ProxyDataService::clockHour(uint8_t idx) const {
-  if (idx >= kMaxClocks || !hasValidTime()) return 0;
-  uint32_t local = static_cast<uint32_t>(static_cast<int64_t>(currentUtcEpoch()) + clockOffsets_[idx]);
-  time_t t = static_cast<time_t>(local);
-  struct tm* tmInfo = gmtime(&t);
-  return tmInfo ? static_cast<uint8_t>(tmInfo->tm_hour) : 0;
+bool ProxyDataService::getClockHm(uint8_t idx, uint8_t& hour, uint8_t& minute) const {
+  if (idx >= kMaxClocks || !hasValidTime()) {
+    hour = 0;
+    minute = 0;
+    return false;
+  }
+  int64_t local = static_cast<int64_t>(currentUtcEpoch()) + clockOffsets_[idx];
+  uint32_t secOfDay = static_cast<uint32_t>(((local % 86400LL) + 86400LL) % 86400LL);
+  hour = static_cast<uint8_t>(secOfDay / 3600u);
+  minute = static_cast<uint8_t>((secOfDay % 3600u) / 60u);
+  return true;
 }
 
-uint8_t ProxyDataService::clockMinute(uint8_t idx) const {
-  if (idx >= kMaxClocks || !hasValidTime()) return 0;
-  uint32_t local = static_cast<uint32_t>(static_cast<int64_t>(currentUtcEpoch()) + clockOffsets_[idx]);
-  time_t t = static_cast<time_t>(local);
-  struct tm* tmInfo = gmtime(&t);
-  return tmInfo ? static_cast<uint8_t>(tmInfo->tm_min) : 0;
+uint8_t ProxyDataService::currentHour() const {
+  uint8_t h = 0;
+  uint8_t m = 0;
+  getClockHm(0, h, m);
+  return h;
 }
 
 const char* ProxyDataService::clockName(uint8_t idx) const {
-  if (idx >= kMaxClocks) return "";
-  return config_.clocks[idx].name;
+  if (!config_ || idx >= kMaxClocks) return "";
+  return config_->clocks[idx].name;
+}
+
+SlideDataView ProxyDataService::snapshot() const {
+  SlideDataView view{};
+  view.hasValidTime = hasValidTime();
+  view.currentUtcEpoch = view.hasValidTime ? currentUtcEpoch() : 0;
+  for (uint8_t i = 0; i < kMaxClocks; ++i) {
+    view.clocks[i].ready = isClockReady(i);
+    view.clocks[i].name = clockName(i);
+    if (view.clocks[i].ready) {
+      int64_t local = static_cast<int64_t>(view.currentUtcEpoch) + clockOffsets_[i];
+      uint32_t secOfDay = static_cast<uint32_t>(((local % 86400LL) + 86400LL) % 86400LL);
+      view.clocks[i].hour = static_cast<uint8_t>(secOfDay / 3600u);
+      view.clocks[i].minute = static_cast<uint8_t>((secOfDay % 3600u) / 60u);
+    } else {
+      view.clocks[i].hour = 0;
+      view.clocks[i].minute = 0;
+    }
+  }
+  view.quotes = quotes_;
+  view.quoteCount = quoteCount_;
+  view.news = news_;
+  view.newsCount = newsCount_;
+  view.weather = &weather_;
+  view.weatherUnits = weatherUnits();
+  return view;
 }
 
 void ProxyDataService::toJson(JsonObject& out) const {
-  out["quotes"] = quoteCount_;
-  out["news"] = newsCount_;
-  out["weatherValid"] = weather_.valid;
-  out["timeSynced"] = hasValidTime();
-  out["lastError"] = lastError_;
+  out[F("quotes")] = quoteCount_;
+  out[F("news")] = newsCount_;
+  out[F("weatherValid")] = weather_.valid;
+  out[F("timeSynced")] = hasValidTime();
+  out[F("lastError")] = static_cast<const char*>(lastError_);
 }

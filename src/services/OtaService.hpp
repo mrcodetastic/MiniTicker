@@ -3,13 +3,17 @@
 #include <Arduino.h>
 #include <ArduinoJson.h>
 #include <ESP8266WebServer.h>
-#include <functional>
+
+#include "config/AppConfig.hpp"
 
 class OtaService {
  public:
+  using ProgressCallback = void (*)(uint8_t);
+
   OtaService();
 
-  void begin(const char* hostname, std::function<void(uint8_t)> progressCb = nullptr);
+  void begin(const WifiConfig& wifiConfig, ProgressCallback progressCb = nullptr);
+  void onConfigChanged();
   void loop();
 
   void handleUploadChunk(ESP8266WebServer& server);
@@ -21,10 +25,13 @@ class OtaService {
 
  private:
   void notifyProgress(uint8_t pct);
+  void remountFsIfNeeded();
 
-  std::function<void(uint8_t)> progressCb_;
+  const WifiConfig* wifiConfig_;
+  ProgressCallback progressCb_;
   bool arduinoOtaActive_;
   bool uploadActive_;
+  bool uploadIsFs_;
   bool uploadOk_;
   bool uploadNeedsReboot_;
   size_t uploadWritten_;

@@ -1,7 +1,11 @@
 #include "NetworkService.hpp"
 
 #include <ESP8266mDNS.h>
+#include <cstdio>
 #include <cstring>
+
+#include "util/Log.hpp"
+#include "util/StrUtil.hpp"
 
 extern "C" {
 #include <user_interface.h>
@@ -36,17 +40,23 @@ bool readStoredCredentials(char* ssidOut, size_t ssidCap, char* passOut, size_t 
   return ssidOut && ssidOut[0] != '\0';
 }
 
+void formatIPAddress(const IPAddress& addr, char* out, size_t cap) {
+  if (!out || cap == 0) return;
+  snprintf_P(out, cap, PSTR("%u.%u.%u.%u"), addr[0], addr[1], addr[2], addr[3]);
+}
+
 }  // namespace
 
 NetworkService::NetworkService()
-    : apMode_(false),
+    : config_(nullptr),
+      apMode_(false),
       hasSavedCredentials_(false),
       mdnsStarted_(false),
       lastReconnectMs_(0),
       apStartMs_(0) {}
 
-void NetworkService::begin(const WifiConfig& config, std::function<void()> tickCallback) {
-  config_ = config;
+void NetworkService::begin(const WifiConfig& config, TickCallback tickCallback) {
+  config_ = &config;
   apMode_ = false;
   hasSavedCredentials_ = false;
   mdnsStarted_ = false;
@@ -59,17 +69,17 @@ void NetworkService::begin(const WifiConfig& config, std::function<void()> tickC
   char ssid[33];
   char password[65];
   if (!readStoredCredentials(ssid, sizeof(ssid), password, sizeof(password))) {
-    Serial.println(F("[net] no saved SSID in flash, starting AP"));
+    LOGLN("[net] no saved SSID in flash, starting AP");
     startApMode(false);
     return;
   }
 
   hasSavedCredentials_ = true;
-  Serial.printf("[net] connecting to '%s'...\n", ssid);
+  LOGF("[net] connecting to '%s'...\n", ssid);
   WiFi.softAPdisconnect(true);
   WiFi.mode(WIFI_STA);
-  if (config_.hostname[0] != '\0') {
-    WiFi.hostname(config_.hostname);
+  if (config_->hostname[0] != '\0') {
+    WiFi.hostname(config_->hostname);
   }
   WiFi.begin(ssid, password);
 
@@ -83,14 +93,33 @@ void NetworkService::begin(const WifiConfig& config, std::function<void()> tickC
   }
 
   if (WiFi.status() == WL_CONNECTED) {
-    Serial.printf("[net] connected! IP=%s\n", WiFi.localIP().toString().c_str());
-    if (config_.hostname[0] != '\0' && MDNS.begin(config_.hostname)) {
+    char ipBuf[16];
+    formatIPAddress(WiFi.localIP(), ipBuf, sizeof(ipBuf));
+    LOGF("[net] connected! IP=%s\n", ipBuf);
+    if (config_->hostname[0] != '\0' && MDNS.begin(config_->hostname)) {
       MDNS.addService("http", "tcp", 80);
       mdnsStarted_ = true;
     }
   } else {
-    Serial.printf("[net] STA timeout (status=%d), starting AP\n", static_cast<int>(WiFi.status()));
+    LOGF("[net] STA timeout (status=%d), starting AP\n", static_cast<int>(WiFi.status()));
     startApMode(true);
+  }
+}
+
+void NetworkService::onConfigChanged() {
+  if (!config_ || config_->hostname[0] == '\0' || apMode_) {
+    return;
+  }
+  WiFi.hostname(config_->hostname);
+  if (WiFi.status() == WL_CONNECTED) {
+    if (mdnsStarted_) {
+      MDNS.end();
+      mdnsStarted_ = false;
+    }
+    if (MDNS.begin(config_->hostname)) {
+      MDNS.addService("http", "tcp", 80);
+      mdnsStarted_ = true;
+    }
   }
 }
 
@@ -120,8 +149,8 @@ bool NetworkService::saveCredentials(const char* ssid, const char* password) {
   bool ok = wifi_station_set_config(&conf);
   WiFi.persistent(false);
 
-  Serial.printf("[net] %s credentials for '%s' in flash\n",
-                ok ? "saved" : "failed to save", ssid);
+  LOGF("[net] %s credentials for '%s' in flash\n",
+       ok ? "saved" : "failed to save", ssid);
   return ok;
 }
 
@@ -130,15 +159,11 @@ void NetworkService::clearCredentials() {
   WiFi.persistent(true);
   wifi_station_set_config(&conf);
   WiFi.persistent(false);
-  Serial.println(F("[net] cleared saved Wi-Fi credentials from flash"));
+  LOGLN("[net] cleared saved Wi-Fi credentials from flash");
 }
 
-String NetworkService::savedSsid() const {
-  char ssid[33];
-  if (!readStoredCredentials(ssid, sizeof(ssid), nullptr, 0)) {
-    return String();
-  }
-  return String(ssid);
+bool NetworkService::getSavedSsid(char* out, size_t cap) const {
+  return readStoredCredentials(out, cap, nullptr, 0);
 }
 
 void NetworkService::startApMode(bool hasSavedCredentials) {
@@ -152,8 +177,8 @@ void NetworkService::startApMode(bool hasSavedCredentials) {
   WiFi.softAPConfig(apIp, apIp, netmask);
   WiFi.softAP(apSsid());
   dnsServer_.start(kDnsPort, "*", apIp);
-  Serial.printf("[net] AP started: %s (192.168.4.1)%s\n", apSsid(),
-                hasSavedCredentials_ ? " [auto-retry enabled]" : "");
+  LOGF("[net] AP started: %s (192.168.4.1)%s\n", apSsid(),
+       hasSavedCredentials_ ? " [auto-retry enabled]" : "");
 }
 
 void NetworkService::loop(uint32_t nowMs) {
@@ -164,7 +189,7 @@ void NetworkService::loop(uint32_t nowMs) {
         // Defer retry while a user is connected to the setup AP.
         apStartMs_ = nowMs;
       } else if ((nowMs - apStartMs_) >= kApRetryTimeoutMs) {
-        Serial.println(F("[net] AP fallback timeout, rebooting to retry Wi-Fi..."));
+        LOGLN("[net] AP fallback timeout, rebooting to retry Wi-Fi...");
         delay(100);
         ESP.restart();
       }
@@ -186,14 +211,16 @@ bool NetworkService::isConnected() const {
   return !apMode_ && WiFi.status() == WL_CONNECTED;
 }
 
-String NetworkService::ip() const {
+void NetworkService::formatIp(char* out, size_t cap) const {
   if (apMode_) {
-    return WiFi.softAPIP().toString();
+    formatIPAddress(WiFi.softAPIP(), out, cap);
+    return;
   }
   if (WiFi.status() == WL_CONNECTED) {
-    return WiFi.localIP().toString();
+    formatIPAddress(WiFi.localIP(), out, cap);
+    return;
   }
-  return "0.0.0.0";
+  copyStr(out, cap, "0.0.0.0");
 }
 
 int NetworkService::rssi() const {
@@ -201,13 +228,22 @@ int NetworkService::rssi() const {
   return WiFi.RSSI();
 }
 
-void NetworkService::scanNetworksJson(JsonArray& out) const {
-  int n = WiFi.scanNetworks(false, false);
-  for (int i = 0; i < n && i < 15; ++i) {
+WifiScanState NetworkService::pollScanNetworksJson(JsonArray& out) const {
+  int8_t res = WiFi.scanComplete();
+  if (res == WIFI_SCAN_RUNNING) {
+    return WifiScanState::Scanning;
+  }
+  if (res == WIFI_SCAN_FAILED) {
+    int8_t started = WiFi.scanNetworks(true, false);
+    return (started == WIFI_SCAN_RUNNING) ? WifiScanState::Scanning : WifiScanState::Failed;
+  }
+
+  for (int i = 0; i < res && i < 15; ++i) {
     JsonObject item = out.createNestedObject();
-    item["ssid"] = WiFi.SSID(i);
-    item["rssi"] = WiFi.RSSI(i);
-    item["open"] = (WiFi.encryptionType(i) == ENC_TYPE_NONE);
+    item[F("ssid")] = WiFi.SSID(i);
+    item[F("rssi")] = WiFi.RSSI(i);
+    item[F("open")] = (WiFi.encryptionType(i) == ENC_TYPE_NONE);
   }
   WiFi.scanDelete();
+  return WifiScanState::Ready;
 }
